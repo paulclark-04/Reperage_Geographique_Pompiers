@@ -1,0 +1,1062 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "0.1.0"
+    },
+    "id": {
+      "description": "Identifiant unique (UUID ou équivalent)",
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "address": {
+      "type": "string"
+    },
+    "referenceEntrance": {
+      "type": "object",
+      "properties": {
+        "levelId": {
+          "description": "Identifiant unique (UUID ou équivalent)",
+          "type": "string",
+          "minLength": 1
+        },
+        "elementId": {
+          "description": "Porte ou issue désignée comme entrée des secours",
+          "type": "string",
+          "minLength": 1
+        },
+        "position": {
+          "description": "Point [x, y] en mètres, repère local du niveau",
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "required": [
+        "levelId",
+        "position"
+      ]
+    },
+    "levels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "Identifiant unique (UUID ou équivalent)",
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "description": "Libellé tel qu'écrit sur le plan (RDC, R+1, Niveau -1…)",
+            "type": "string"
+          },
+          "order": {
+            "description": "Ordre vertical : 0 = RDC, 1 = R+1, -1 = sous-sol",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "imageId": {
+                "description": "Clé de l'image originale dans le stockage local",
+                "type": "string",
+                "minLength": 1
+              },
+              "fileName": {
+                "description": "Nom du fichier importé (ex. plans/R.jpg)",
+                "type": "string"
+              },
+              "pdfPage": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "width": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "height": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "corners": {
+                "description": "Coins du plan dans l'image source (px) : haut-gauche, haut-droit, bas-droit, bas-gauche",
+                "minItems": 4,
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "description": "Point [x, y] en mètres, repère local du niveau",
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                }
+              },
+              "homography": {
+                "description": "Homographie image source (px) → image redressée (px)",
+                "minItems": 9,
+                "maxItems": 9,
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "rectifiedImageId": {
+                "description": "Identifiant unique (UUID ou équivalent)",
+                "type": "string",
+                "minLength": 1
+              },
+              "rectifiedWidth": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rectifiedHeight": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "preprocessing": {
+                "description": "Options de prétraitement appliquées",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "imageId",
+              "width",
+              "height",
+              "homography",
+              "rectifiedWidth",
+              "rectifiedHeight"
+            ]
+          },
+          "scale": {
+            "type": "object",
+            "properties": {
+              "metersPerPixel": {
+                "description": "Mètres par pixel de l'image redressée",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "method": {
+                "description": "Du plus fiable au moins fiable ; provisional = valeur par défaut non étalonnée",
+                "type": "string",
+                "enum": [
+                  "scaleBar",
+                  "dimension",
+                  "manual",
+                  "doorWidth",
+                  "provisional"
+                ]
+              },
+              "uncertainty": {
+                "description": "Incertitude relative estimée (0.05 = ±5 %)",
+                "type": "number",
+                "minimum": 0
+              },
+              "calibration": {
+                "type": "object",
+                "properties": {
+                  "p1": {
+                    "description": "Pixel de l'image redressée",
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "p2": {
+                    "description": "Pixel de l'image redressée",
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "distanceMeters": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "p1",
+                  "p2",
+                  "distanceMeters"
+                ]
+              }
+            },
+            "required": [
+              "metersPerPixel",
+              "method",
+              "uncertainty"
+            ]
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "wall"
+                    },
+                    "points": {
+                      "minItems": 2,
+                      "type": "array",
+                      "items": {
+                        "description": "Point [x, y] en mètres, repère local du niveau",
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    },
+                    "thickness": {
+                      "description": "Épaisseur en mètres",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "points",
+                    "thickness"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "room"
+                    },
+                    "polygon": {
+                      "description": "Polygone fermé implicitement (le dernier point n'est pas répété)",
+                      "minItems": 3,
+                      "type": "array",
+                      "items": {
+                        "description": "Point [x, y] en mètres, repère local du niveau",
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    },
+                    "name": {
+                      "description": "Nom lu par OCR ou saisi (« Bureau direction », « 2104 »…)",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "polygon"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "door"
+                    },
+                    "position": {
+                      "description": "Centre de la baie",
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "width": {
+                      "description": "Largeur en mètres",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "angle": {
+                      "description": "Orientation de la baie en radians (0 = horizontale)",
+                      "type": "number"
+                    },
+                    "swing": {
+                      "default": "unknown",
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right",
+                        "double",
+                        "sliding",
+                        "unknown"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "position",
+                    "width",
+                    "angle"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "emergencyExit"
+                    },
+                    "position": {
+                      "description": "Point [x, y] en mètres, repère local du niveau",
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "angle": {
+                      "description": "Direction de sortie en radians",
+                      "default": 0,
+                      "type": "number"
+                    },
+                    "isFinal": {
+                      "description": "Sortie finale vers l'extérieur",
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "position"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "evacuationRoute"
+                    },
+                    "polygon": {
+                      "description": "Zone de cheminement (bande verte)",
+                      "minItems": 3,
+                      "type": "array",
+                      "items": {
+                        "description": "Point [x, y] en mètres, repère local du niveau",
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    },
+                    "path": {
+                      "description": "Tracé du cheminement (ligne verte)",
+                      "minItems": 2,
+                      "type": "array",
+                      "items": {
+                        "description": "Point [x, y] en mètres, repère local du niveau",
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    },
+                    "alternate": {
+                      "description": "Cheminement alternatif (tirets)",
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "stair"
+                    },
+                    "polygon": {
+                      "description": "Polygone fermé implicitement (le dernier point n'est pas répété)",
+                      "minItems": 3,
+                      "type": "array",
+                      "items": {
+                        "description": "Point [x, y] en mètres, repère local du niveau",
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    },
+                    "connectsLevelIds": {
+                      "default": [],
+                      "type": "array",
+                      "items": {
+                        "description": "Identifiant unique (UUID ou équivalent)",
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "polygon"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "elevator"
+                    },
+                    "polygon": {
+                      "description": "Polygone fermé implicitement (le dernier point n'est pas répété)",
+                      "minItems": 3,
+                      "type": "array",
+                      "items": {
+                        "description": "Point [x, y] en mètres, repère local du niveau",
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    },
+                    "connectsLevelIds": {
+                      "default": [],
+                      "type": "array",
+                      "items": {
+                        "description": "Identifiant unique (UUID ou équivalent)",
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "polygon"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "equipment"
+                    },
+                    "equipmentType": {
+                      "type": "string",
+                      "enum": [
+                        "fireExtinguisher",
+                        "fireHoseReel",
+                        "fireLadder",
+                        "fireEquipmentCollection",
+                        "manualCallPoint",
+                        "fireEmergencyPhone",
+                        "dryRiser",
+                        "wetRiser",
+                        "sprinklerValve",
+                        "fireAlarmPanel",
+                        "smokeVent",
+                        "gasShutoff",
+                        "electricShutoff",
+                        "waterShutoff",
+                        "riskRoom",
+                        "assemblyPoint",
+                        "firstAid",
+                        "defibrillator",
+                        "unknownFire",
+                        "unknownSafety",
+                        "other"
+                      ]
+                    },
+                    "position": {
+                      "description": "Point [x, y] en mètres, repère local du niveau",
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "isoCode": {
+                      "description": "Code ISO 7010 (ex. F001)",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "equipmentType",
+                    "position"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "label"
+                    },
+                    "position": {
+                      "description": "Centre du texte",
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "height": {
+                      "description": "Hauteur du texte en mètres",
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "roomId": {
+                      "description": "Pièce à laquelle le texte est rattaché",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "position",
+                    "text"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Identifiant unique (UUID ou équivalent)",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "confidence": {
+                      "description": "Score de confiance [0, 1] ; 1 pour un ajout manuel",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "description": "auto = détecté non vérifié, confirmed = vérifié par l'utilisateur, manual = ajouté à la main",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "confirmed",
+                        "manual"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual"
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "youAreHere"
+                    },
+                    "position": {
+                      "description": "Point [x, y] en mètres, repère local du niveau",
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "confidence",
+                    "status",
+                    "source",
+                    "kind",
+                    "position"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "order",
+          "scale",
+          "elements"
+        ]
+      }
+    },
+    "layers": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "Identifiant unique (UUID ou équivalent)",
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "description": "ex. firefighterPositions, fireZones",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "data": {}
+        },
+        "required": [
+          "id",
+          "kind",
+          "name"
+        ]
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "createdAt": {
+          "description": "ISO 8601",
+          "type": "string"
+        },
+        "updatedAt": {
+          "description": "ISO 8601",
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "version": {
+          "description": "Numéro de la dernière version validée (0 = jamais validé)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "validated"
+          ]
+        },
+        "validatedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "createdAt",
+        "updatedAt",
+        "version",
+        "status"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "levels",
+    "metadata"
+  ],
+  "$id": "https://github.com/vianneydemaximy/Reperage_Geographique_Pompiers/schema/plan.schema.v0.1.0.json",
+  "title": "Plan de bâtiment pour le repérage des sapeurs-pompiers (v0.1.0)"
+}

@@ -1,0 +1,216 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  applyHomography,
+  attachLabelsToRooms,
+  buildJsonSchema,
+  createAutoElement,
+  createBuilding,
+  createLevel,
+  createManualElement,
+  distanceToElement,
+  guessLevelOrder,
+  invertMatrix3,
+  jsonSchemaFileName,
+  levelToGeoJSON,
+  levelToSvg,
+  parseBuildingJson,
+  pointInPolygon,
+  rescaleLevel,
+  rotationForEntrance,
+  searchBuilding,
+  validateBuilding,
+  type Building,
+  type Level,
+} from "../src";
+
+function sampleBuilding(): Building {
+  const b = createBuilding("Bureaux Saint-Loubès", new Date("2026-11-15T10:00:00Z"));
+  const level: Level = {
+    ...createLevel("1er étage", 1),
+    elements: [
+      createManualElement({
+        kind: "wall",
+        points: [
+          [0, 0],
+          [10, 0],
+        ],
+        thickness: 0.2,
+      }),
+      createManualElement({
+        kind: "room",
+        polygon: [
+          [0, 0],
+          [4, 0],
+          [4, 3],
+          [0, 3],
+        ],
+      }),
+      createManualElement({ kind: "label", position: [2, 1.5], text: "BUREAU DIRECTION" }),
+      createManualElement({
+        kind: "door",
+        position: [5, 0],
+        width: 0.9,
+        angle: 0,
+        swing: "unknown",
+      }),
+      createManualElement({ kind: "emergencyExit", position: [10, 5], angle: 0, isFinal: true }),
+      createAutoElement(
+        { kind: "equipment", equipmentType: "fireExtinguisher", position: [6, 1], isoCode: "F001" },
+        0.7,
+      ),
+      createAutoElement(
+        {
+          kind: "evacuationRoute",
+          polygon: [
+            [4, 1],
+            [9, 1],
+            [9, 2],
+            [4, 2],
+          ],
+          alternate: false,
+        },
+        0.8,
+      ),
+      createManualElement({ kind: "youAreHere", position: [5, 1] }),
+    ],
+  };
+  return { ...b, levels: [level] };
+}
+
+describe("validation", () => {
+  it("accepte un bâtiment complet", () => {
+    const res = validateBuilding(sampleBuilding());
+    expect(res.ok).toBe(true);
+  });
+
+  it("refuse une version de schéma inconnue", () => {
+    const res = validateBuilding({ ...sampleBuilding(), schemaVersion: "9.9.9" });
+    expect(res.ok).toBe(false);
+  });
+
+  it("refuse un élément invalide avec un message lisible", () => {
+    const b = sampleBuilding();
+    const bad = { ...b, levels: [{ ...b.levels[0], elements: [{ kind: "wall", id: "x" }] }] };
+    const res = validateBuilding(bad);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.errors.join("\n")).toContain("levels.0.elements.0");
+  });
+
+  it("aller-retour JSON sans perte", () => {
+    const b = sampleBuilding();
+    const res = parseBuildingJson(JSON.stringify(b));
+    expect(res.ok && res.value).toEqual(b);
+  });
+
+  it("le JSON Schema versionné est à jour (pnpm generate-schema)", () => {
+    const file = new URL(`../schema/${jsonSchemaFileName()}`, import.meta.url);
+    const onDisk = JSON.parse(readFileSync(file, "utf8"));
+    expect(onDisk).toEqual(JSON.parse(JSON.stringify(buildJsonSchema())));
+  });
+});
+
+describe("géométrie", () => {
+  it("point dans polygone", () => {
+    const sq: [number, number][] = [
+      [0, 0],
+      [2, 0],
+      [2, 2],
+      [0, 2],
+    ];
+    expect(pointInPolygon([1, 1], sq)).toBe(true);
+    expect(pointInPolygon([3, 1], sq)).toBe(false);
+  });
+
+  it("homographie et inverse", () => {
+    const h = [2, 0.1, 5, 0.2, 1.5, -3, 0.001, 0.002, 1];
+    const p = applyHomography(h, [10, 20]);
+    const back = applyHomography(invertMatrix3(h), p);
+    expect(back[0]).toBeCloseTo(10, 6);
+    expect(back[1]).toBeCloseTo(20, 6);
+  });
+
+  it("changement d'échelle : les longueurs sont multipliées", () => {
+    const level = sampleBuilding().levels[0]!;
+    const rescaled = rescaleLevel(level, {
+      metersPerPixel: 0.04,
+      method: "manual",
+      uncertainty: 0.05,
+    });
+    const wall = rescaled.elements.find((e) => e.kind === "wall");
+    expect(wall?.kind === "wall" && wall.points[1]).toEqual([20, 0]);
+    expect(wall?.kind === "wall" && wall.thickness).toBeCloseTo(0.4);
+  });
+
+  it("distance à un mur tient compte de l'épaisseur", () => {
+    const wall = createManualElement({
+      kind: "wall",
+      points: [
+        [0, 0],
+        [10, 0],
+      ],
+      thickness: 0.2,
+    });
+    expect(distanceToElement([5, 1], wall)).toBeCloseTo(0.9);
+  });
+
+  it("orientation : l'entrée de référence passe en bas", () => {
+    const level = { ...createLevel("RDC", 0), elements: [] };
+    level.source = undefined;
+    // Sans image, l'étendue par défaut est 10×10 → centre (5, 5). Entrée en haut.
+    const angle = rotationForEntrance(level, [5, 0]);
+    expect(Math.abs(angle)).toBeCloseTo(Math.PI);
+  });
+});
+
+describe("texte et recherche", () => {
+  it("rattache les étiquettes aux pièces et nomme la pièce", () => {
+    const level = attachLabelsToRooms(sampleBuilding().levels[0]!);
+    const room = level.elements.find((e) => e.kind === "room");
+    expect(room?.kind === "room" && room.name).toBe("BUREAU DIRECTION");
+  });
+
+  it("recherche insensible à la casse et aux accents", () => {
+    const b = sampleBuilding();
+    b.levels[0] = attachLabelsToRooms(b.levels[0]!);
+    const hits = searchBuilding(b, "bureau");
+    expect(hits[0]?.element.kind).toBe("room");
+    expect(searchBuilding(b, "Diréction").length).toBeGreaterThan(0);
+    expect(searchBuilding(b, "cuisine")).toHaveLength(0);
+  });
+
+  it.each([
+    ["RDC", 0],
+    ["Rez-de-chaussée", 0],
+    ["R+1", 1],
+    ["R-2", -2],
+    ["+1", 1],
+    ["Niveau -1", -1],
+    ["1ER ETAGE", 1],
+    ["PREMIER ÉTAGE", 1],
+    ["3ème étage", 3],
+    ["Piano seminterrato", -1],
+    ["Toit", null],
+  ])("ordre du niveau « %s » → %s", (label, order) => {
+    expect(guessLevelOrder(label)).toBe(order);
+  });
+});
+
+describe("exports", () => {
+  it("SVG bien formé avec tous les éléments", () => {
+    const b = sampleBuilding();
+    const svg = levelToSvg(b, b.levels[0]!);
+    expect(svg).toContain("<svg");
+    expect(svg).toContain("BUREAU DIRECTION");
+    expect(svg.match(/<polyline/g)?.length).toBe(1);
+  });
+
+  it("GeoJSON avec y inversé et étiquettes OSM", () => {
+    const b = sampleBuilding();
+    const fc = levelToGeoJSON(b, b.levels[0]!);
+    expect(fc.features).toHaveLength(8);
+    const exit = fc.features.find((f) => f.properties.kind === "emergencyExit");
+    expect(exit?.geometry).toEqual({ type: "Point", coordinates: [10, -5] });
+    expect(exit?.properties.entrance).toBe("emergency");
+  });
+});

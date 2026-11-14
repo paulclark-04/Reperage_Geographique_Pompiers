@@ -1,0 +1,23 @@
+{
+  "name": "@reperage/plan-schema",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Format de données des plans (types TS, JSON Schema versionné, validateurs, exports)",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema.json": "./schema/plan.schema.v0.1.json"
+  },
+  "scripts": {
+    "generate-schema": "tsx scripts/generate-json-schema.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "4.1.13"
+  },
+  "devDependencies": {
+    "tsx": "4.20.6"
+  }
+}
