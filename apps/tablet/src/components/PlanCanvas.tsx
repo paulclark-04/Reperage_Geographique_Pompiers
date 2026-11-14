@@ -1,0 +1,247 @@
+/**
+ * Affichage interactif d'un niveau : zoom (molette / pincement), panoramique,
+ * rotation libre à deux doigts (ou Maj + molette), saisie des outils d'édition.
+ */
+import { useGesture } from "@use-gesture/react";
+import { useEffect, useMemo, useRef } from "react";
+import {
+  DRAW_ORDER,
+  levelExtent,
+  rotationForEntrance,
+  type Level,
+  type PlanElement,
+  type Point,
+} from "@reperage/plan-schema";
+import { toolPoint } from "../app/actions";
+import { TOOL_HINTS_FR, hitTest, moveElement } from "../domain/editing";
+import {
+  fitView,
+  pan,
+  rotateAt,
+  screenToWorld,
+  viewToSvgTransform,
+  zoomAt,
+  type View,
+} from "../domain/view";
+import { replaceElement, usePlanStore } from "../store/planStore";
+import { useUiStore } from "../store/uiStore";
+import { ElementView } from "./ElementView";
+import { useSize, useStoredImageUrl } from "./hooks";
+
+/** Taille d'un symbole à l'écran (px), indépendante du zoom. */
+const SYMBOL_PX = 26;
+
+type DragMemo = { mode: "pan" } | { mode: "move"; id: string; last: Point } | { mode: "none" };
+
+type PinchMemo = { view: View; d0: number; a0: number; origin: Point };
+
+export function PlanCanvas({ level, entrance }: { level: Level; entrance?: Point | undefined }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const size = useSize(ref);
+  const ui = useUiStore();
+  const { view, mode, tool, draft, selectedId, layers, confidenceFilter, highlightId } = ui;
+  const bgUrl = useStoredImageUrl(level.source?.rectifiedImageId);
+  const ext = levelExtent(level);
+
+  // Recadrage automatique à l'ouverture du niveau ou sur demande.
+  useEffect(() => {
+    if (size.width === 0) return;
+    const rotation = entrance ? rotationForEntrance(level, entrance) : 0;
+    useUiStore
+      .getState()
+      .set({ view: fitView(levelExtent(level), size.width, size.height, rotation) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ui.fitRequest, level.id, size.width > 0]);
+
+  const visible = useMemo(
+    () => (el: PlanElement) =>
+      layers[el.kind] &&
+      (confidenceFilter === null ||
+        (el.status === "auto" && el.confidence <= confidenceFilter) ||
+        el.id === selectedId),
+    [layers, confidenceFilter, selectedId],
+  );
+
+  const local = (xy: [number, number]): Point => {
+    const r = svgRef.current!.getBoundingClientRect();
+    return [xy[0] - r.left, xy[1] - r.top];
+  };
+  const toWorld = (xy: [number, number]) => screenToWorld(useUiStore.getState().view, local(xy));
+  const tolerance = () => 18 / useUiStore.getState().view.scale;
+
+  useGesture(
+    {
+      onDrag: ({ first, last, tap, xy, delta, touches, memo, event }) => {
+        const st = useUiStore.getState();
+        if (touches > 1) return { mode: "none" } as DragMemo;
+        if (tap) {
+          const p = toWorld(xy);
+          if (st.mode === "edit" && st.tool !== "select" && st.tool !== "pan") {
+            toolPoint(p);
+          } else {
+            const hit = hitTest(level.elements, p, tolerance(), visible);
+            st.set({ selectedId: hit?.id ?? null });
+          }
+          return memo;
+        }
+        let m = memo as DragMemo | undefined;
+        if (first || !m) {
+          // Le point de départ du geste (xy - déplacement) détermine l'action.
+          const start = toWorld([xy[0] - delta[0], xy[1] - delta[1]]);
+          const hit =
+            st.mode === "edit" && st.tool === "select" && (event as PointerEvent).button !== 1
+              ? hitTest(level.elements, start, tolerance(), visible)
+              : null;
+          if (hit) {
+            usePlanStore.getState().beginLive();
+            st.set({ selectedId: hit.id });
+            m = { mode: "move", id: hit.id, last: start };
+          } else m = { mode: "pan" };
+        }
+        if (m.mode === "pan") st.set({ view: pan(st.view, delta[0], delta[1]) });
+        else if (m.mode === "move") {
+          const p = toWorld(xy);
+          const dx = p[0] - m.last[0];
+          const dy = p[1] - m.last[1];
+          const b = usePlanStore.getState().building;
+          const id = m.id;
+          const el = b?.levels.find((l) => l.id === level.id)?.elements.find((e) => e.id === id);
+          if (el && (dx || dy))
+            usePlanStore.getState().live(replaceElement(level.id, moveElement(el, dx, dy)));
+          m = { ...m, last: p };
+        }
+        if (last) return undefined;
+        return m;
+      },
+      onPinch: ({ first, da: [d, a], origin, memo }) => {
+        const st = useUiStore.getState();
+        const o = local(origin);
+        const mm: PinchMemo =
+          first || !memo ? { view: st.view, d0: d, a0: a, origin: o } : (memo as PinchMemo);
+        let v = zoomAt(mm.view, d / Math.max(1, mm.d0), mm.origin);
+        v = rotateAt(v, ((a - mm.a0) * Math.PI) / 180, mm.origin);
+        v = pan(v, o[0] - mm.origin[0], o[1] - mm.origin[1]);
+        st.set({ view: v });
+        return mm;
+      },
+      onWheel: ({ event, delta: [, dy] }) => {
+        event.preventDefault();
+        const st = useUiStore.getState();
+        const anchor = local([(event as WheelEvent).clientX, (event as WheelEvent).clientY]);
+        if ((event as WheelEvent).shiftKey) st.set({ view: rotateAt(st.view, dy * 0.003, anchor) });
+        else st.set({ view: zoomAt(st.view, Math.exp(-dy * 0.0015), anchor) });
+      },
+    },
+    {
+      target: svgRef,
+      drag: { filterTaps: true, tapsThreshold: 6, pointer: { buttons: [1, 4] } },
+      pinch: { scaleBounds: { min: 0.01, max: 1000 }, rubberband: false },
+      wheel: { eventOptions: { passive: false } },
+    },
+  );
+
+  const sym = SYMBOL_PX / view.scale;
+  const rotDeg = (view.rotation * 180) / Math.PI;
+  const els = level.elements.filter(visible);
+  const emphasizeExits = mode === "consult" && ui.highlightId === "__exits__";
+
+  return (
+    <div className="stage" ref={ref}>
+      <svg ref={svgRef} role="img" aria-label={`Plan du niveau ${level.label}`}>
+        <g transform={viewToSvgTransform(view)}>
+          <rect
+            x={ext.minX}
+            y={ext.minY}
+            width={ext.maxX - ext.minX}
+            height={ext.maxY - ext.minY}
+            fill="#fff"
+          />
+          {bgUrl && ui.showBackground && level.source && (
+            <image
+              href={bgUrl}
+              x={0}
+              y={0}
+              width={level.source.rectifiedWidth * level.scale.metersPerPixel}
+              height={level.source.rectifiedHeight * level.scale.metersPerPixel}
+              opacity={ui.showVector ? ui.backgroundOpacity : 1}
+              preserveAspectRatio="none"
+            />
+          )}
+          {ui.showVector &&
+            DRAW_ORDER.map((kind) => (
+              <g key={kind}>
+                {els
+                  .filter((e) => e.kind === kind)
+                  .map((el) => (
+                    <ElementView
+                      key={el.id}
+                      el={el}
+                      sym={sym}
+                      viewRotationDeg={rotDeg}
+                      selected={el.id === selectedId}
+                      highlighted={el.id === highlightId}
+                      emphasizeExits={emphasizeExits}
+                    />
+                  ))}
+              </g>
+            ))}
+          {entrance && (
+            <g transform={`translate(${entrance[0]} ${entrance[1]}) rotate(${-rotDeg})`}>
+              <circle r={sym * 0.7} fill="none" stroke="#ffb020" strokeWidth={sym * 0.18} />
+              <text
+                y={sym * 1.5}
+                fontSize={sym * 0.5}
+                textAnchor="middle"
+                fontWeight={800}
+                fill="#b45309"
+                paintOrder="stroke"
+                stroke="#fff"
+                strokeWidth={sym * 0.12}
+              >
+                ENTRÉE SECOURS
+              </text>
+            </g>
+          )}
+          {draft.length > 0 && (
+            <g pointerEvents="none">
+              <polyline
+                points={draft.map(([x, y]) => `${x},${y}`).join(" ")}
+                fill="none"
+                stroke="#ffb020"
+                strokeWidth={sym * 0.15}
+                strokeDasharray={`${sym * 0.3} ${sym * 0.2}`}
+              />
+              {draft.map(([x, y], i) => (
+                <circle
+                  key={i}
+                  cx={x}
+                  cy={y}
+                  r={sym * 0.25}
+                  fill="#ffb020"
+                  stroke="#000"
+                  strokeWidth={sym * 0.05}
+                />
+              ))}
+            </g>
+          )}
+        </g>
+      </svg>
+      {tool !== "select" && mode === "edit" && <ToolHint />}
+    </div>
+  );
+}
+
+function ToolHint() {
+  const { tool, draft } = useUiStore();
+  return (
+    <div className="hint" role="status">
+      <span>{TOOL_HINTS_FR[tool]}</span>
+      {draft.length > 0 && (
+        <span className="muted">
+          ({draft.length} point{draft.length > 1 ? "s" : ""})
+        </span>
+      )}
+    </div>
+  );
+}

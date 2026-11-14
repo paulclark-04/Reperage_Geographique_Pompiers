@@ -1,0 +1,38 @@
+{
+  "name": "@reperage/tablet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PWA tablette : capture, redressement, édition et consultation des plans",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/copy-vendor.mjs && vite",
+    "build": "node scripts/copy-vendor.mjs && vite build",
+    "preview": "vite preview",
+    "copy-vendor": "node scripts/copy-vendor.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@reperage/plan-engine": "workspace:*",
+    "@reperage/plan-schema": "workspace:*",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/fra": "1.0.0",
+    "@use-gesture/react": "10.3.1",
+    "dexie": "4.2.1",
+    "pdfjs-dist": "5.4.624",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.0.0",
+    "zustand": "5.0.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.17",
+    "@types/react-dom": "19.1.11",
+    "@vitejs/plugin-react": "5.0.4",
+    "fake-indexeddb": "6.0.1",
+    "vite": "7.1.12",
+    "vite-plugin-pwa": "1.0.3"
+  }
+}
