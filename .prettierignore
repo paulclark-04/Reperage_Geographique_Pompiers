@@ -1,0 +1,8 @@
+plans/
+data/
+dist/
+dev-dist/
+pnpm-lock.yaml
+apps/tablet/public/vendor/
+ml/.venv/
+*.schema.v*.json
