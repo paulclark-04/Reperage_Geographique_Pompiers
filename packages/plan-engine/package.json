@@ -1,0 +1,31 @@
+{
+  "name": "@reperage/plan-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pipeline de traitement des photos de plans (OpenCV.js, OCR) exécuté en Web Worker",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker/engine.worker.ts",
+    "./browser": "./src/browser/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "run-plans": "tsx scripts/run-plans.ts",
+    "debug-overlay": "tsx scripts/debug-overlay.ts"
+  },
+  "dependencies": {
+    "@reperage/plan-schema": "workspace:*",
+    "@techstark/opencv-js": "4.10.0-release.1",
+    "comlink": "4.4.2",
+    "pdfjs-dist": "5.4.624",
+    "tesseract.js": "6.0.1"
+  },
+  "devDependencies": {
+    "sharp": "0.34.5",
+    "tsx": "4.20.6"
+  }
+}

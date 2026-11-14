@@ -1,0 +1,27 @@
+/**
+ * @reperage/plan-engine — API indépendante de l'environnement (Node ou navigateur).
+ * Côté application, utiliser `@reperage/plan-engine/browser` (Web Worker).
+ */
+export * from "./types";
+export { STEP_LABELS_FR, StepTimer } from "./timing";
+export {
+  analyze,
+  translateElements,
+  pixelsToMeters,
+  metersToPixels,
+  runFullPipeline,
+} from "./pipeline";
+export type { FullPipelineOptions, FullPipelineResult } from "./pipeline";
+export { orderQuad, imageQuad, rectifiedSize } from "./steps/geometry";
+export { classifyBlob, COLOR_RANGES } from "./steps/colors";
+export { mergeCollinear } from "./steps/walls";
+export { whiteBalance } from "./steps/preprocess";
+export { cleanOcrText, ocrLinesToLabels, findLevelLabel, mergeStackedLines } from "./ocr/labels";
+export { MockPlanSource, PlanSourceRegistry } from "./sources/plan-source";
+export type {
+  PlanSource,
+  BuildingQuery,
+  FootprintResult,
+  IndoorResult,
+} from "./sources/plan-source";
+export { loadOpenCv } from "./cv/opencv";
