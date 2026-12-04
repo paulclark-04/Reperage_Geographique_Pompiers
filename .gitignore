@@ -23,3 +23,4 @@ Thumbs.db
 .claude/settings.local.json
 test-results/
 playwright-report/
+data/predictions-ece/
