@@ -40,18 +40,18 @@ Level
 Champs communs : `id`, `kind`, `confidence` (0–1), `status` (`auto` détecté non vérifié,
 `confirmed` vérifié, `manual` ajouté à la main), `source` (`auto` | `manual`), `note?`.
 
-| `kind`            | Géométrie                                        | Autres champs                                     |
-| ----------------- | ------------------------------------------------ | ------------------------------------------------- |
-| `wall`            | `points` (polyligne ≥ 2)                         | `thickness` (m)                                   |
-| `room`            | `polygon` (≥ 3, fermé implicitement)             | `name?` (OCR ou saisi)                            |
-| `door`            | `position` (centre)                              | `width` (m), `angle` (rad), `swing`               |
-| `emergencyExit`   | `position`                                       | `angle`, `isFinal`, `label?`                      |
-| `evacuationRoute` | `polygon?` (bande) et/ou `path?` (ligne)         | `alternate` (tirets)                              |
-| `stair`           | `polygon`                                        | `connectsLevelIds`                                |
-| `elevator`        | `polygon`                                        | `connectsLevelIds`                                |
-| `equipment`       | `position`                                       | `equipmentType`, `isoCode?` (voir `legende.md`)   |
-| `label`           | `position` (centre du texte)                     | `text`, `height?` (m), `roomId?`                  |
-| `youAreHere`      | `position`                                       |                                                   |
+| `kind`            | Géométrie                                | Autres champs                                   |
+| ----------------- | ---------------------------------------- | ----------------------------------------------- |
+| `wall`            | `points` (polyligne ≥ 2)                 | `thickness` (m)                                 |
+| `room`            | `polygon` (≥ 3, fermé implicitement)     | `name?` (OCR ou saisi)                          |
+| `door`            | `position` (centre)                      | `width` (m), `angle` (rad), `swing`             |
+| `emergencyExit`   | `position`                               | `angle`, `isFinal`, `label?`                    |
+| `evacuationRoute` | `polygon?` (bande) et/ou `path?` (ligne) | `alternate` (tirets)                            |
+| `stair`           | `polygon`                                | `connectsLevelIds`                              |
+| `elevator`        | `polygon`                                | `connectsLevelIds`                              |
+| `equipment`       | `position`                               | `equipmentType`, `isoCode?` (voir `legende.md`) |
+| `label`           | `position` (centre du texte)             | `text`, `height?` (m), `roomId?`                |
+| `youAreHere`      | `position`                               |                                                 |
 
 ## Exemple minimal
 
@@ -67,16 +67,38 @@ Champs communs : `id`, `kind`, `confidence` (0–1), `status` (`auto` détecté 
       "order": 1,
       "scale": { "metersPerPixel": 0.02, "method": "provisional", "uncertainty": 1 },
       "elements": [
-        { "id": "w1", "kind": "wall", "points": [[0, 0], [10, 0]], "thickness": 0.2,
-          "confidence": 0.8, "status": "auto", "source": "auto" },
-        { "id": "e1", "kind": "emergencyExit", "position": [10, 5], "angle": 0, "isFinal": true,
-          "confidence": 1, "status": "manual", "source": "manual" }
+        {
+          "id": "w1",
+          "kind": "wall",
+          "points": [
+            [0, 0],
+            [10, 0]
+          ],
+          "thickness": 0.2,
+          "confidence": 0.8,
+          "status": "auto",
+          "source": "auto"
+        },
+        {
+          "id": "e1",
+          "kind": "emergencyExit",
+          "position": [10, 5],
+          "angle": 0,
+          "isFinal": true,
+          "confidence": 1,
+          "status": "manual",
+          "source": "manual"
+        }
       ]
     }
   ],
   "layers": [],
-  "metadata": { "createdAt": "2026-11-15T10:00:00Z", "updatedAt": "2026-11-15T10:00:00Z",
-                "version": 0, "status": "draft" }
+  "metadata": {
+    "createdAt": "2026-11-15T10:00:00Z",
+    "updatedAt": "2026-11-15T10:00:00Z",
+    "version": 0,
+    "status": "draft"
+  }
 }
 ```
 
