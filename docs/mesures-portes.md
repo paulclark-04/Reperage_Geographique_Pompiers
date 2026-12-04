@@ -151,3 +151,13 @@ cd ml && uv run python -m eval.evaluate
    donne précision et rappel, puis régler les seuils sur un jeu séparé.
 5. **Arcs de battant** sur des photos plus résolues (plans de l'école) ; à mesurer avant d'y
    investir.
+
+## Effet sur l'échelle par les portes (A1)
+
+L'estimation « Estimer avec les portes » prend la médiane des largeurs des portes détectées.
+Vu la précision mesurée ci-dessus (≈ 15 %), elle ne revendique ±10 % qu'avec **au moins 3
+portes confirmées** par l'opérateur (seules les confirmées sont alors utilisées). Avec des portes
+non vérifiées, l'incertitude enregistrée est ±30 % et le bouton indique combien restent « à
+vérifier » ; avec moins de 3 portes, toutes confirmées, ±20 %. Ces seuils sont une proposition,
+**à valider par l'équipe**. Une nouvelle analyse (coins ou prétraitement modifiés) remplace les
+portes « auto » au lieu de les dupliquer ; les portes confirmées ou manuelles sont conservées.

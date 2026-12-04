@@ -279,13 +279,26 @@ export type DoorScaleEstimate = {
   /** Médiane des largeurs de portes en pixels de l'image redressée. */
   medianPixels: number;
   doorCount: number;
+  /** Portes utilisées encore « à vérifier » (détection non confirmée). */
+  unverifiedCount: number;
   uncertainty: number;
+};
+
+/** Incertitude d'une estimation qui inclut des portes non vérifiées (précision ≈ 15 %, A2). */
+export const UNVERIFIED_DOOR_SCALE_UNCERTAINTY = 0.3;
+
+const median = (sorted: number[]) => {
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 };
 
 /**
  * Estimation automatique de l'échelle par la médiane des largeurs (px) des
- * portes détectées du niveau, supposées standard (90 cm). La médiane résiste à quelques
- * fausses détections ; avec moins de 3 portes, l'incertitude passe à ±20 %.
+ * portes détectées du niveau, supposées standard (90 cm).
+ * - au moins 3 portes confirmées : médiane des confirmées, ±10 % ;
+ * - sinon médiane de toutes les portes détectées : ±20 % si elles sont toutes confirmées,
+ *   ±30 % dès qu'une porte n'est pas vérifiée (la détection A2 a ≈ 15 % de précision,
+ *   docs/mesures-portes.md).
  * Renvoie null s'il n'y a aucune porte exploitable.
  */
 export function estimateScaleFromDoors(
@@ -295,20 +308,27 @@ export function estimateScaleFromDoors(
   const mpp = level.scale.metersPerPixel;
   // Portes DÉTECTÉES seulement (PRD A1) : l'outil manuel borne la largeur à 0,30 m,
   // ce qui fausserait la médiane sur une photo de faible résolution.
-  const widths = level.elements
+  const doors = level.elements
     .filter((e): e is Door => e.kind === "door" && e.source === "auto")
-    .map((d) => d.width / mpp)
-    .filter((px) => Number.isFinite(px) && px >= 2)
-    .sort((x, y) => x - y);
-  const n = widths.length;
-  if (n === 0) return null;
-  const mid = Math.floor(n / 2);
-  const medianPixels = n % 2 ? widths[mid]! : (widths[mid - 1]! + widths[mid]!) / 2;
+    .map((d) => ({ px: d.width / mpp, confirmed: d.status === "confirmed" }))
+    .filter((d) => Number.isFinite(d.px) && d.px >= 2);
+  if (doors.length === 0) return null;
+  const confirmed = doors.filter((d) => d.confirmed);
+  const used = confirmed.length >= 3 ? confirmed : doors;
+  const widths = used.map((d) => d.px).sort((x, y) => x - y);
+  const unverifiedCount = used.length - used.filter((d) => d.confirmed).length;
+  const medianPixels = median(widths);
   return {
     metersPerPixel: doorWidth / medianPixels,
     medianPixels,
-    doorCount: n,
-    uncertainty: n >= 3 ? DOOR_SCALE_UNCERTAINTY : 0.2,
+    doorCount: used.length,
+    unverifiedCount,
+    uncertainty:
+      unverifiedCount > 0
+        ? UNVERIFIED_DOOR_SCALE_UNCERTAINTY
+        : used.length >= 3
+          ? DOOR_SCALE_UNCERTAINTY
+          : 0.2,
   };
 }
 
@@ -389,6 +409,16 @@ export function reviewQueue(elements: PlanElement[], maxConfidence = 1): PlanEle
     .filter((e) => e.status === "auto" && e.confidence <= maxConfidence)
     .sort((a, b) => a.confidence - b.confidence);
 }
+
+/** Types d'éléments produits par l'analyse (remplacés à chaque nouvelle analyse). */
+export const DETECTED_KINDS: ElementKind[] = [
+  "wall",
+  "door",
+  "emergencyExit",
+  "evacuationRoute",
+  "equipment",
+  "youAreHere",
+];
 
 /** Remplace les détections auto d'un niveau en conservant le travail manuel/confirmé. */
 export function mergeDetections(
