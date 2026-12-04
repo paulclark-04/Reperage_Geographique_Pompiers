@@ -91,7 +91,7 @@ describe.skipIf(!existsSync(plan("R.jpg")))("non-régression sur plans/", () => 
 // Jeu de test de l'école (PRD A4, ADR 0008) : ignoré tant que plans-ece/ ne contient pas de photo.
 const eceDir = fileURLToPath(new URL("../../../plans-ece/", import.meta.url));
 const ecePhotos = existsSync(eceDir)
-  ? readdirSync(eceDir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f))
+  ? readdirSync(eceDir).filter((f) => /^ece-.*\.(jpe?g|png|webp)$/i.test(f))
   : [];
 
 describe.skipIf(ecePhotos.length === 0)("jeu de test ECE (T-01, ENF-2)", () => {

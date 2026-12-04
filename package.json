@@ -19,7 +19,7 @@
     "engine:run": "pnpm --filter @reperage/plan-engine run-plans",
     "eval": "pnpm engine:run && cd ml && uv run python -m eval.evaluate",
     "e2e": "pnpm --filter @reperage/tablet build && pnpm --filter @reperage/tablet e2e",
-    "engine:run:ece": "pnpm --filter @reperage/plan-engine run-plans --dir plans-ece --out data/predictions-ece",
+    "engine:run:ece": "pnpm --filter @reperage/plan-engine run-plans --dir plans-ece --out data/predictions-ece --auto-corners --clean",
     "eval:ece": "pnpm engine:run:ece && cd ml && uv run python -m eval.evaluate --predictions ../data/predictions-ece --out eval/reports/ece"
   },
   "devDependencies": {

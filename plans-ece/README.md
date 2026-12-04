@@ -14,7 +14,8 @@ dossier est séparé de `plans/`, qui ne doit jamais être modifié (voir ADR 00
 3. Téléphone tenu comme le ferait un chef d'agrès : debout, sans trépied, plan entier dans le
    cadre, flash désactivé (une photo avec flash en plus si reflets).
 4. Pas de personne ni de visage dans le cadre (dépôt public). Demander l'accord de l'école.
-5. Format JPEG d'origine (pas de capture d'écran ni de recadrage).
+5. Format JPEG d'origine (pas de capture d'écran ni de recadrage), **géolocalisation désactivée**
+   dans l'appareil photo (les métadonnées EXIF partent dans un dépôt public).
 
 ## Nommage
 
@@ -27,12 +28,19 @@ dossier est séparé de `plans/`, qui ne doit jamais être modifié (voir ADR 00
 ## Mesurer
 
 ```bash
-pnpm engine:run:ece   # pipeline sur plans-ece/ → data/predictions-ece/ (temps par étape, comptages)
-pnpm eval:ece         # + rapport Markdown dans ml/eval/reports/ece/
+pnpm engine:run:ece   # pipeline sur plans-ece/ (coins AUTOMATIQUES) → data/predictions-ece/
+pnpm eval:ece         # + rapport Markdown dans ml/eval/reports/ece/ (temps, comptages)
 pnpm test             # le test « jeu de test ECE » vérifie < 10 s par photo dès qu'il y a des photos
 ```
 
-Pour les métriques de détection et d'échelle (T-02), annoter chaque plan dans l'application puis
-« Plus → Exporter comme annotation » et copier le fichier dans `data/annotations/` (voir
-`CONTRIBUTING.md`). Pour l'écart d'échelle, mesurer sur place au mètre ruban une distance visible
-sur le plan (largeur d'un couloir, d'une porte) et la noter dans la fiche de résultat.
+`engine:run:ece` détecte toujours les coins lui-même, même si une annotation existe : c'est ce
+que mesure T-01 (temps jusqu'au premier plan, coins trouvés sans correction). Seuls les fichiers
+`ece-*.jpg|png|webp` sont pris en compte ; le dossier de sortie est vidé à chaque passage.
+
+Les **métriques de détection (T-02)** demandent une vérité terrain : annoter chaque plan dans
+l'application, « Plus → Exporter comme annotation », copier le fichier dans `data/annotations/`
+(voir `CONTRIBUTING.md`), puis `pnpm eval` (qui, lui, réutilise les coins annotés pour comparer
+les éléments dans le même repère).
+
+L'**écart d'échelle (T-02)** ne sort pas d'`eval:ece` (le moteur ne fixe pas l'échelle) : il se
+mesure dans l'application et se note dans [`resultats.md`](resultats.md).
