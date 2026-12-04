@@ -1,0 +1,241 @@
+/**
+ * Cas d'usage du mode Suivi (PRD lot B) : entrer / sortir, démarrer le simulateur ou la
+ * station, acquitter une alerte, suivre un pompier, tracer des parcours de simulation.
+ * La logique pure est dans `domain/tracking.ts` ; les sources dans `@reperage/tracking`.
+ */
+import { distance, type Point } from "@reperage/plan-schema";
+import {
+  SimulatedSource,
+  WebSocketSource,
+  getScenario,
+  type PositionMessage,
+  type PositionSource,
+  type Scenario,
+  type ScenarioInput,
+} from "@reperage/tracking";
+import {
+  EMPTY_TRACKING,
+  acknowledgeAlert,
+  activeAlerts,
+  fromPlanPoint,
+  reduceMessage,
+  trackingReadiness,
+  type TrackingContext,
+} from "../domain/tracking";
+import { createDemoBuilding } from "../domain/demoBuilding";
+import { centerOn } from "../domain/view";
+import { setAlarm, unlockAudio } from "../services/alarm";
+import * as store from "../services/db";
+import { usePlanStore } from "../store/planStore";
+import { useTrackingStore } from "../store/trackingStore";
+import { useUiStore } from "../store/uiStore";
+import { openBuilding } from "./actions";
+
+const ui = () => useUiStore.getState();
+const trk = () => useTrackingStore.getState();
+
+/** Vitesse de marche des parcours tracés (m/s, progression sous ARI). */
+const DRAWN_SPEED_MPS = 0.8;
+
+let source: PositionSource | null = null;
+let ctx: TrackingContext | null = null;
+let clock: ReturnType<typeof setInterval> | null = null;
+
+/** Rafraîchit l'horloge d'affichage (âge des messages, perte de liaison) et l'alarme. */
+function tick(): void {
+  trk().set({ now: Date.now() });
+  setAlarm(activeAlerts(trk().state).length > 0);
+}
+
+function startClock(): void {
+  if (clock) return;
+  clock = setInterval(tick, 250);
+}
+
+function stopClock(): void {
+  if (clock) clearInterval(clock);
+  clock = null;
+}
+
+/** Ouvre le mode Suivi si le plan le permet (validé, échelle fixée, entrée + direction). */
+export function enterTrackMode(): void {
+  const b = usePlanStore.getState().building;
+  if (!b) return;
+  const ready = trackingReadiness(b);
+  if (!ready.ok) return ui().notify(`Suivi impossible : ${ready.reason}`);
+  ctx = { building: b, entrance: ready.entrance };
+  ui().set({
+    mode: "track",
+    levelId: ready.entrance.levelId,
+    selectedId: null,
+    highlightId: null,
+    tool: "select",
+    draft: [],
+    fitRequest: ui().fitRequest + 1,
+  });
+  trk().set({ now: Date.now() });
+  startClock();
+}
+
+/** Arrête la réception, l'horloge et l'alarme (sortie du mode ou de l'écran). */
+export function stopTracking(): void {
+  stopSource();
+  stopClock();
+  setAlarm(false);
+  trk().set({ drawing: false });
+}
+
+/** Quitte le mode Suivi (arrête la source) et revient en consultation. */
+export function exitTrackMode(): void {
+  stopTracking();
+  ui().set({ mode: "consult" });
+}
+
+export function onPositionMessage(msg: PositionMessage): void {
+  if (!ctx) return;
+  const next = reduceMessage(trk().state, msg, ctx);
+  trk().set({ state: next });
+  // Alerte : affichage et son immédiats, sans attendre l'horloge.
+  if (next.devices[msg.deviceId]?.alert && !next.devices[msg.deviceId]!.alert!.acknowledged)
+    setAlarm(true);
+}
+
+function startSource(s: PositionSource): void {
+  stopSource();
+  unlockAudio();
+  source = s;
+  trk().set({ state: EMPTY_TRACKING, running: true, sourceStatus: null, followId: null });
+  s.start(onPositionMessage, (status) => {
+    trk().set({ sourceStatus: status });
+    if (status.state === "closed" && source === s) trk().set({ running: false });
+  });
+}
+
+/** Scénario construit à partir des parcours tracés au doigt (un pompier par parcours). */
+export function scenarioFromDrawnPaths(paths: Point[][]): ScenarioInput | null {
+  if (!ctx) return null;
+  const entrance = ctx.entrance;
+  const usable = paths.filter((p) => p.length > 0).slice(0, 4);
+  if (usable.length === 0) return null;
+  let duration = 0;
+  const devices = usable.map((path, i) => {
+    const pts = path.map((p) => {
+      const f = fromPlanPoint(p, entrance);
+      return [Math.round(f.x * 100) / 100, Math.round(f.y * 100) / 100] as [number, number];
+    });
+    // Tout parcours part du point d'entrée (origine du repère pompier).
+    if (Math.hypot(pts[0]![0], pts[0]![1]) > 0.3) pts.unshift([0, 0]);
+    const length = pts.slice(1).reduce((s, p, k) => s + distance(pts[k]!, p), 0);
+    const startS = i * 2;
+    duration = Math.max(duration, startS + length / DRAWN_SPEED_MPS + 10);
+    return {
+      deviceId: String(i + 1),
+      label: `Pompier ${i + 1}`,
+      speedMps: DRAWN_SPEED_MPS,
+      startS,
+      path: pts,
+    };
+  });
+  return {
+    id: "parcours-traces",
+    name: "Parcours tracés sur le plan",
+    description: "Parcours dessinés au doigt sur le plan affiché.",
+    durationS: Math.ceil(duration),
+    devices,
+  };
+}
+
+/** Démarre le simulateur : parcours tracés s'il y en a, sinon le scénario choisi. */
+export function startSimulator(): void {
+  const t = trk();
+  const drawn = scenarioFromDrawnPaths(t.drawnPaths);
+  const scenario: ScenarioInput | Scenario | undefined = drawn ?? getScenario(t.scenarioId);
+  if (!scenario) return ui().notify("Scénario introuvable.");
+  trk().set({ drawing: false, sourceKind: "simulator" });
+  startSource(new SimulatedSource(scenario, { rateHz: t.rateHz, speed: t.speed }));
+}
+
+/** Se connecte à la station de réception (WebSocket sur son Wi-Fi local). */
+export function startStation(url: string): void {
+  const u = url.trim();
+  if (!/^wss?:\/\/.+/.test(u)) return ui().notify("Adresse invalide (ex. ws://192.168.4.1:8080).");
+  try {
+    localStorage.setItem("stationUrl", u);
+  } catch {
+    /* stockage indisponible */
+  }
+  trk().set({ stationUrl: u, sourceKind: "station" });
+  startSource(new WebSocketSource(u));
+}
+
+export function stopSource(): void {
+  const s = source;
+  source = null;
+  s?.stop();
+  trk().set({ running: false });
+}
+
+/** Acquitte l'alerte d'un pompier (le son s'arrête s'il n'en reste aucune). */
+export function acknowledge(deviceId: string): void {
+  const next = acknowledgeAlert(trk().state, deviceId);
+  trk().set({ state: next });
+  setAlarm(activeAlerts(next).length > 0);
+}
+
+/** Centre la vue sur un pompier (ou sur sa dernière position connue) et le suit. */
+export function follow(deviceId: string | null, stage?: { width: number; height: number }): void {
+  trk().set({ followId: deviceId });
+  if (!deviceId) return;
+  const d = trk().state.devices[deviceId];
+  if (!d) return;
+  if (d.levelId && d.levelId !== ui().levelId) ui().set({ levelId: d.levelId });
+  if (stage && stage.width > 0) {
+    ui().set({ view: centerOn(ui().view, d.pose.m, stage.width, stage.height) });
+  }
+}
+
+/** Toucher sur le plan en mode Suivi : point de parcours, ou sélection d'une pastille. */
+export function trackTap(p: Point, tolerance: number): void {
+  const t = trk();
+  if (t.drawing) {
+    const paths = t.drawnPaths.length ? [...t.drawnPaths] : [[]];
+    paths[paths.length - 1] = [...paths[paths.length - 1]!, p];
+    trk().set({ drawnPaths: paths });
+    return;
+  }
+  let best: { id: string; d: number } | null = null;
+  for (const id of t.state.order) {
+    const d = t.state.devices[id]!;
+    if (d.levelId !== ui().levelId) continue;
+    const dist = distance(d.pose.m, p);
+    if (dist <= tolerance * 2 && (!best || dist < best.d)) best = { id, d: dist };
+  }
+  trk().set({ followId: best?.id ?? null });
+}
+
+export function startDrawing(): void {
+  stopSource();
+  const paths = trk().drawnPaths;
+  trk().set({
+    drawing: true,
+    drawnPaths: paths.length === 0 || paths[paths.length - 1]!.length > 0 ? [...paths, []] : paths,
+  });
+}
+
+export function nextDrawnPath(): void {
+  const paths = trk().drawnPaths;
+  if (paths.length >= 4) return ui().notify("4 parcours au maximum.");
+  if (paths[paths.length - 1]?.length) trk().set({ drawnPaths: [...paths, []] });
+}
+
+export function clearDrawnPaths(): void {
+  trk().set({ drawnPaths: [], drawing: false });
+}
+
+/** Ouvre (ou recrée) le plan de démonstration et passe en mode Suivi. */
+export async function openDemoBuilding(): Promise<void> {
+  const b = createDemoBuilding();
+  await store.saveBuilding(b);
+  openBuilding(b);
+  enterTrackMode();
+}

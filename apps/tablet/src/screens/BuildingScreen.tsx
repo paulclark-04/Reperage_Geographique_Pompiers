@@ -16,12 +16,15 @@ import {
   selectLevel,
   validatePlan,
 } from "../app/actions";
+import { enterTrackMode, exitTrackMode, stopTracking } from "../app/tracking";
+import { AlertBanner } from "../components/AlertBanner";
 import { ConsultPanel } from "../components/ConsultPanel";
 import { CornerEditor } from "../components/CornerEditor";
 import { TimingsPanel } from "../components/Dialogs";
 import { EditPanel } from "../components/EditPanel";
 import { useElementSize } from "../components/hooks";
 import { ImportPanel } from "../components/ImportPanel";
+import { TrackPanel } from "../components/TrackPanel";
 import { PlanCanvas } from "../components/PlanCanvas";
 import { ViewControls } from "../components/ViewControls";
 import { usePlanStore } from "../store/planStore";
@@ -38,6 +41,9 @@ export function BuildingScreen() {
   // Position recalée sur la porte désignée si elle a été déplacée pendant l'édition.
   const synced = useMemo(() => syncReferenceEntrance(building).referenceEntrance, [building]);
   const entrance = synced && synced.levelId === level?.id ? synced : undefined;
+
+  // Quitter l'écran arrête la réception des positions et l'alarme.
+  useEffect(() => stopTracking, []);
 
   // Raccourcis clavier (démo sur ordinateur).
   useEffect(() => {
@@ -59,7 +65,7 @@ export function BuildingScreen() {
 
   const stage = !level ? null : work?.stage === "corners" ? (
     <CornerEditor levelId={level.id} work={work} hasPlan={Boolean(level.source)} />
-  ) : !level.source ? (
+  ) : !level.source && level.elements.length === 0 ? (
     <ImportPanel levelLabel={level.label} />
   ) : (
     <div className="body">
@@ -78,6 +84,8 @@ export function BuildingScreen() {
       </div>
       {ui.mode === "edit" ? (
         <EditPanel level={level} stageSize={stageSize} />
+      ) : ui.mode === "track" ? (
+        <TrackPanel building={building} stageSize={stageSize} />
       ) : (
         <ConsultPanel building={building} stageSize={stageSize} />
       )}
@@ -111,9 +119,18 @@ export function BuildingScreen() {
           </div>
         </div>
         <span className={`mode-badge ${ui.mode}`}>
-          {ui.mode === "edit" ? "Modifier" : "Consultation"}
+          {ui.mode === "edit" ? "Modifier" : ui.mode === "track" ? "Suivi" : "Consultation"}
         </span>
-        {ui.mode === "edit" ? (
+        {ui.mode === "consult" && (
+          <button className="btn primary" onClick={enterTrackMode}>
+            📡 Suivi
+          </button>
+        )}
+        {ui.mode === "track" ? (
+          <button className="btn" onClick={exitTrackMode}>
+            ✕ Quitter le suivi
+          </button>
+        ) : ui.mode === "edit" ? (
           <button
             className="btn primary"
             onClick={() => void validatePlan()}
@@ -257,6 +274,7 @@ export function BuildingScreen() {
         )}
       </nav>
 
+      {ui.mode === "track" && <AlertBanner building={building} stageSize={stageSize} />}
       {stage}
       {showTimings && <TimingsPanel timings={ui.timings} onClose={() => setShowTimings(false)} />}
     </div>

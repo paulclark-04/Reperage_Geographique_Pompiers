@@ -17,6 +17,7 @@
   "dependencies": {
     "@reperage/plan-engine": "workspace:*",
     "@reperage/plan-schema": "workspace:*",
+    "@reperage/tracking": "workspace:*",
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/fra": "1.0.0",
     "@use-gesture/react": "10.3.1",

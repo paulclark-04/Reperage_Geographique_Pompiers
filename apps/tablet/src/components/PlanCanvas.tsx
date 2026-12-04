@@ -14,6 +14,7 @@ import {
   type ReferenceEntrance,
 } from "@reperage/plan-schema";
 import { toolPoint } from "../app/actions";
+import { trackTap } from "../app/tracking";
 import { TOOL_HINTS_FR, hitTest, moveElement } from "../domain/editing";
 import {
   fitView,
@@ -25,8 +26,10 @@ import {
   type View,
 } from "../domain/view";
 import { replaceElement, usePlanStore } from "../store/planStore";
+import { useTrackingStore } from "../store/trackingStore";
 import { useUiStore } from "../store/uiStore";
 import { ElementView } from "./ElementView";
+import { TrackingLayer } from "./TrackingLayer";
 import { useSize, useStoredImageUrl } from "./hooks";
 
 /** Taille d'un symbole à l'écran (px), indépendante du zoom. */
@@ -85,7 +88,9 @@ export function PlanCanvas({
         if (touches > 1) return { mode: "none" } as DragMemo;
         if (tap) {
           const p = toWorld(xy);
-          if (st.mode === "edit" && st.tool !== "select" && st.tool !== "pan") {
+          if (st.mode === "track") {
+            trackTap(p, tolerance());
+          } else if (st.mode === "edit" && st.tool !== "select" && st.tool !== "pan") {
             toolPoint(p);
           } else {
             const hit = hitTest(level.elements, p, tolerance(), visible);
@@ -195,6 +200,8 @@ export function PlanCanvas({
               </g>
             ))}
           {entrance && <EntranceMarker entrance={entrance} sym={sym} rotDeg={rotDeg} />}
+          {mode === "track" && <DrawnPaths sym={sym} />}
+          {mode === "track" && <TrackingLayer levelId={level.id} sym={sym} rotDeg={rotDeg} />}
           {draft.length > 0 && (
             <g pointerEvents="none">
               <polyline
@@ -220,6 +227,7 @@ export function PlanCanvas({
         </g>
       </svg>
       {tool !== "select" && mode === "edit" && <ToolHint />}
+      {mode === "track" && <DrawingHint />}
     </div>
   );
 }
@@ -290,6 +298,42 @@ function EntranceMarker({
           ENTRÉE SECOURS
         </text>
       </g>
+    </g>
+  );
+}
+
+function DrawingHint() {
+  const { drawing, drawnPaths } = useTrackingStore();
+  if (!drawing) return null;
+  const n = drawnPaths.length;
+  return (
+    <div className="hint" role="status">
+      Parcours du pompier {n} : touchez le plan point par point depuis l'entrée.
+    </div>
+  );
+}
+
+/** Parcours de simulation tracés au doigt (pointillés numérotés). */
+function DrawnPaths({ sym }: { sym: number }) {
+  const paths = useTrackingStore((s) => s.drawnPaths);
+  return (
+    <g pointerEvents="none" data-testid="drawn-paths">
+      {paths.map((path, i) =>
+        path.length === 0 ? null : (
+          <g key={i}>
+            <polyline
+              points={path.map(([x, y]) => `${x},${y}`).join(" ")}
+              fill="none"
+              stroke="#7c3aed"
+              strokeWidth={sym * 0.12}
+              strokeDasharray={`${sym * 0.4} ${sym * 0.25}`}
+            />
+            {path.map(([x, y], k) => (
+              <circle key={k} cx={x} cy={y} r={sym * 0.2} fill="#7c3aed" />
+            ))}
+          </g>
+        ),
+      )}
     </g>
   );
 }

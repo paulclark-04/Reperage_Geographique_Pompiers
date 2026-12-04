@@ -1,0 +1,247 @@
+/**
+ * Panneau du mode Suivi (B3, B4) : source des positions (simulateur ou station), liste des
+ * pompiers avec pièce, étage, âge du dernier message, batterie et fréquence mesurée.
+ */
+import type { Building } from "@reperage/plan-schema";
+import { SCENARIOS } from "@reperage/tracking";
+import {
+  clearDrawnPaths,
+  follow,
+  nextDrawnPath,
+  startDrawing,
+  startSimulator,
+  startStation,
+  stopSource,
+} from "../app/tracking";
+import {
+  STATUS_LABELS_FR,
+  deviceColor,
+  formatAge,
+  linkState,
+  measuredRateHz,
+  roomAt,
+  type DeviceTrack,
+} from "../domain/tracking";
+import { useTrackingStore } from "../store/trackingStore";
+
+export function TrackPanel({
+  building,
+  stageSize,
+}: {
+  building: Building;
+  stageSize: { width: number; height: number };
+}) {
+  const t = useTrackingStore();
+  const devices = t.state.order.map((id) => t.state.devices[id]!);
+  const drawnCount = t.drawnPaths.filter((p) => p.length > 0).length;
+  const status = t.sourceStatus;
+
+  return (
+    <aside className="side" data-testid="track-panel">
+      <section>
+        <h3>Source des positions</h3>
+        <div className="grid2" role="group" aria-label="Source">
+          <button
+            className={`btn ${t.sourceKind === "simulator" ? "active" : ""}`}
+            onClick={() => t.set({ sourceKind: "simulator" })}
+            disabled={t.running}
+          >
+            Simulateur
+          </button>
+          <button
+            className={`btn ${t.sourceKind === "station" ? "active" : ""}`}
+            onClick={() => t.set({ sourceKind: "station" })}
+            disabled={t.running}
+          >
+            Station
+          </button>
+        </div>
+
+        {t.sourceKind === "simulator" ? (
+          <>
+            <label className="muted" htmlFor="scenario">
+              Scénario {drawnCount > 0 && "(remplacé par les parcours tracés)"}
+            </label>
+            <select
+              id="scenario"
+              className="btn"
+              value={t.scenarioId}
+              disabled={t.running || drawnCount > 0}
+              onChange={(e) => t.set({ scenarioId: e.target.value })}
+            >
+              {SCENARIOS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <div className="row" role="group" aria-label="Fréquence">
+              {([1, 2] as const).map((hz) => (
+                <button
+                  key={hz}
+                  className={`btn small ${t.rateHz === hz ? "active" : ""}`}
+                  onClick={() => t.set({ rateHz: hz })}
+                  disabled={t.running}
+                >
+                  {hz} Hz
+                </button>
+              ))}
+              {([1, 2, 4] as const).map((s) => (
+                <button
+                  key={s}
+                  className={`btn small ${t.speed === s ? "active" : ""}`}
+                  onClick={() => t.set({ speed: s })}
+                  disabled={t.running}
+                  aria-label={`Vitesse × ${s}`}
+                >
+                  ×{s}
+                </button>
+              ))}
+            </div>
+            <div className="row">
+              {t.drawing ? (
+                <>
+                  <button className="btn small" onClick={nextDrawnPath}>
+                    ＋ Pompier suivant
+                  </button>
+                  <button className="btn small" onClick={() => t.set({ drawing: false })}>
+                    Terminer le tracé
+                  </button>
+                </>
+              ) : (
+                <button className="btn small" onClick={startDrawing}>
+                  ✎ Tracer des parcours
+                </button>
+              )}
+              {drawnCount > 0 && (
+                <button className="btn small" onClick={clearDrawnPaths}>
+                  Effacer ({drawnCount})
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <label className="muted" htmlFor="station-url">
+              Adresse de la station (Wi-Fi local)
+            </label>
+            <input
+              id="station-url"
+              className="btn"
+              inputMode="url"
+              value={t.stationUrl}
+              disabled={t.running}
+              onChange={(e) => t.set({ stationUrl: e.target.value })}
+            />
+          </>
+        )}
+
+        {t.running ? (
+          <button className="btn danger" onClick={stopSource}>
+            ■ Arrêter
+          </button>
+        ) : (
+          <button
+            className="btn primary"
+            onClick={() =>
+              t.sourceKind === "simulator" ? startSimulator() : startStation(t.stationUrl)
+            }
+          >
+            ▶ Démarrer {t.sourceKind === "simulator" ? "la simulation" : "la réception"}
+          </button>
+        )}
+        {status && (
+          <div className="muted" role="status" data-testid="source-status">
+            {SOURCE_STATE_FR[status.state]}
+            {status.detail ? ` — ${status.detail}` : ""}
+            {status.invalidMessages ? ` · ${status.invalidMessages} message(s) rejeté(s)` : ""}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h3>Pompiers ({devices.length})</h3>
+        {devices.length === 0 && (
+          <p className="muted">
+            Aucun message reçu. Démarrez la simulation ou la réception de la station.
+          </p>
+        )}
+        {devices.map((d) => (
+          <DeviceRow
+            key={d.deviceId}
+            d={d}
+            building={building}
+            now={t.now}
+            selected={d.deviceId === t.followId}
+            onSelect={() => follow(d.deviceId === t.followId ? null : d.deviceId, stageSize)}
+          />
+        ))}
+      </section>
+    </aside>
+  );
+}
+
+const SOURCE_STATE_FR = {
+  idle: "En attente",
+  connecting: "Connexion…",
+  open: "Connecté",
+  closed: "Arrêté",
+  error: "Erreur",
+} as const;
+
+function DeviceRow({
+  d,
+  building,
+  now,
+  selected,
+  onSelect,
+}: {
+  d: DeviceTrack;
+  building: Building;
+  now: number;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const link = linkState(d, now);
+  const level = building.levels.find((l) => l.id === d.levelId);
+  const room = level ? roomAt(level, d.pose.m) : null;
+  const rate = measuredRateHz(d);
+  const status = d.last.status;
+  return (
+    <button
+      className={`btn device-row ${selected ? "active" : ""} ${link.lost ? "lost" : ""}`}
+      onClick={onSelect}
+      data-testid={`device-row-${d.deviceId}`}
+      aria-pressed={selected}
+    >
+      <span
+        className="device-dot"
+        style={{ background: link.lost ? "#6b7280" : deviceColor(d.index) }}
+        aria-hidden
+      >
+        {d.deviceId}
+      </span>
+      <span className="grow" style={{ textAlign: "left" }}>
+        <strong data-testid={`device-room-${d.deviceId}`}>
+          {room ? (room.exact ? room.text : `près de ${room.text}`) : "Pièce inconnue"}
+        </strong>
+        <span className="muted" style={{ display: "block", fontSize: 14 }}>
+          {level ? level.label : `Étage ${d.last.floor >= 0 ? "+" : ""}${d.last.floor} (absent)`} ·{" "}
+          {link.lost ? (
+            <b className="lost-text">liaison perdue</b>
+          ) : (
+            `il y a ${formatAge(link.ageMs)}`
+          )}{" "}
+          · 🔋 {Math.round(d.last.battery)} %
+          {rate ? ` · ${rate.toFixed(1).replace(".", ",")} Hz` : ""}
+          {d.lost > 0 ? ` · ${d.lost} perdu(s)` : ""}
+        </span>
+      </span>
+      {status !== "normal" && (
+        <span className={`status-chip ${status}`} data-testid={`device-status-${d.deviceId}`}>
+          {STATUS_LABELS_FR[status]}
+        </span>
+      )}
+    </button>
+  );
+}
