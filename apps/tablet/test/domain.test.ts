@@ -9,10 +9,12 @@ import {
 import {
   applyDoorScaleEstimate,
   buildElement,
+  calibrateBuildingLevel,
   calibrateFromDoor,
   calibrateLevel,
   estimateScaleFromDoors,
   replaceRescaledLevel,
+  rescaleElementsBetween,
   DEFAULT_TOOL_OPTIONS,
   hitTest,
   mergeDetections,
@@ -263,5 +265,38 @@ describe("échelle par porte (EF-P5)", () => {
     // Un autre niveau ré-échelonné ne déplace pas l'entrée.
     const out2 = replaceRescaledLevel(b, calibrateFromDoor(other, [0, 0], [1.2, 0]));
     expect(out2.referenceEntrance?.position).toEqual([2, 4]);
+  });
+
+  it("l'estimation ignore les portes tracées à la main (largeur bornée à 0,30 m)", () => {
+    const manual = createManualElement({
+      kind: "door",
+      position: [0, 0],
+      width: 0.3,
+      angle: 0,
+      swing: "unknown",
+    });
+    expect(estimateScaleFromDoors({ ...createLevel("RDC", 0), elements: [manual] })).toBeNull();
+  });
+
+  it("l'étalonnage s'applique au niveau à jour (OCR arrivé pendant la saisie conservé)", () => {
+    const level = createLevel("RDC", 0);
+    const b = { ...createBuilding("Test"), levels: [level] };
+    // Points touchés (en px), puis l'OCR ajoute une étiquette avant la validation.
+    const label = createAutoElement({ kind: "label", text: "BUREAU", position: [2, 2] }, 0.8);
+    const withOcr = { ...b, levels: [{ ...level, elements: [label] }] };
+    const out = calibrateBuildingLevel(withOcr, level.id, [0, 0], [60, 0], 0.9, true);
+    const l = out.levels[0]!;
+    expect(l.scale.method).toBe("doorWidth");
+    expect(l.scale.metersPerPixel).toBeCloseTo(0.015);
+    expect(l.elements).toHaveLength(1);
+    const lab = l.elements[0]!;
+    expect(lab.kind === "label" && lab.position[0]).toBeCloseTo(1.5); // 100 px × 0,015
+  });
+
+  it("étiquettes OCR calculées avant un étalonnage : remises à la nouvelle échelle", () => {
+    const label = createAutoElement({ kind: "label", text: "A", position: [2, 4] }, 0.8);
+    const [out] = rescaleElementsBetween([label], 0.02, 0.015);
+    expect(out!.kind === "label" && out!.position).toEqual([1.5, 3]);
+    expect(rescaleElementsBetween([label], 0.02, 0.02)[0]).toBe(label);
   });
 });

@@ -8,6 +8,7 @@ import {
   distanceToElement,
   mapElementPoints,
   rescaleLevel,
+  scaleElement,
   type Building,
   type Door,
   type ElementKind,
@@ -279,7 +280,7 @@ export type DoorScaleEstimate = {
 
 /**
  * Estimation automatique de l'échelle par la médiane des largeurs (px) des
- * portes du niveau, supposées standard (90 cm). La médiane résiste à quelques
+ * portes détectées du niveau, supposées standard (90 cm). La médiane résiste à quelques
  * fausses détections ; avec moins de 3 portes, l'incertitude passe à ±20 %.
  * Renvoie null s'il n'y a aucune porte exploitable.
  */
@@ -288,8 +289,10 @@ export function estimateScaleFromDoors(
   doorWidth = STANDARD_DOOR_WIDTH,
 ): DoorScaleEstimate | null {
   const mpp = level.scale.metersPerPixel;
+  // Portes DÉTECTÉES seulement (PRD A1) : l'outil manuel borne la largeur à 0,30 m,
+  // ce qui fausserait la médiane sur une photo de faible résolution.
   const widths = level.elements
-    .filter((e): e is Door => e.kind === "door")
+    .filter((e): e is Door => e.kind === "door" && e.source === "auto")
     .map((d) => d.width / mpp)
     .filter((px) => Number.isFinite(px) && px >= 2)
     .sort((x, y) => x - y);
@@ -312,6 +315,45 @@ export function applyDoorScaleEstimate(level: Level, est: DoorScaleEstimate): Le
     method: "doorWidth",
     uncertainty: est.uncertainty,
   });
+}
+
+/**
+ * Étalonne le niveau `levelId` du bâtiment À JOUR à partir de deux points exprimés en
+ * pixels de l'image redressée (indépendants de l'échelle). Les points sont saisis avant
+ * la fenêtre de saisie de la distance : entre-temps l'OCR peut avoir modifié le niveau,
+ * qu'il ne faut pas écraser avec une copie périmée.
+ */
+export function calibrateBuildingLevel(
+  b: Building,
+  levelId: string,
+  aPx: Point,
+  bPx: Point,
+  realDistance: number,
+  door: boolean,
+): Building {
+  const level = b.levels.find((l) => l.id === levelId);
+  if (!level) return b;
+  const mpp = level.scale.metersPerPixel;
+  const a: Point = [aPx[0] * mpp, aPx[1] * mpp];
+  const c: Point = [bPx[0] * mpp, bPx[1] * mpp];
+  const next = door
+    ? calibrateFromDoor(level, a, c, realDistance)
+    : calibrateLevel(level, a, c, realDistance);
+  return replaceRescaledLevel(b, next);
+}
+
+/**
+ * Convertit des éléments calculés à l'échelle `fromMpp` vers l'échelle `toMpp` (ex. OCR
+ * lancé avant un étalonnage et terminé après).
+ */
+export function rescaleElementsBetween(
+  elements: PlanElement[],
+  fromMpp: number,
+  toMpp: number,
+): PlanElement[] {
+  if (fromMpp === toMpp) return elements;
+  const factor = toMpp / fromMpp;
+  return elements.map((e) => scaleElement(e, factor));
 }
 
 /**

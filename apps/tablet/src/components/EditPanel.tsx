@@ -116,6 +116,12 @@ export function EditPanel({
             ))}
           </select>
         )}
+        {(ui.tool === "door" || ui.tool === "calibrate" || ui.tool === "doorScale") &&
+          ui.draft.length > 0 && (
+            <button className="btn" onClick={cancelDraft}>
+              Effacer les points
+            </button>
+          )}
         {isFreeTool(ui.tool) && (
           <div className="grid2">
             <button

@@ -14,18 +14,18 @@ sans API d'IA payante.
 
 ## Ce qui marche aujourd'hui
 
-| Étape                    | État                                                                                                                                |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Entrée                   | Photo (caméra), import JPG/PNG/WebP, PDF (choix de la page). HEIC seulement si le navigateur le décode (Safari).                    |
-| Redressement             | Détection automatique des 4 coins + ajustement manuel ; homographie enregistrée.                                                    |
-| Prétraitements           | Balance des blancs, reflets (inpainting), CLAHE, débruitage, netteté — activables, aperçu avant/après.                              |
-| Détection (heuristiques) | Murs (morphologie), issues de secours et cheminements (vert), matériel incendie (rouge), « Vous êtes ici » (bleu), avec confiance.  |
-| Texte                    | OCR Tesseract (fra + eng) en arrière-plan, fusion des noms sur 2 lignes, rattachement aux pièces, **recherche** de pièce.           |
-| Échelle                  | Étalonnage manuel (2 points + distance), méthode et incertitude enregistrées.                                                       |
-| Orientation              | Entrée de référence → entrée des secours en bas ; rotation libre (2 doigts, Maj + molette, boutons).                                |
-| Modes                    | **Modifier** (outils, annuler/rétablir, file « à vérifier »), **Valider** (version horodatée), **Consultation** (calques, sorties). |
-| Stockage                 | IndexedDB (plans, photos, versions), sauvegarde automatique ; exports JSON, SVG, GeoJSON, annotation.                               |
-| Évaluation               | CLI moteur sur `plans/` + rapport Markdown Python (`ml/eval`).                                                                      |
+| Étape                    | État                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entrée                   | Photo (caméra), import JPG/PNG/WebP, PDF (choix de la page). HEIC seulement si le navigateur le décode (Safari).                                              |
+| Redressement             | Détection automatique des 4 coins + ajustement manuel ; homographie enregistrée.                                                                              |
+| Prétraitements           | Balance des blancs, reflets (inpainting), CLAHE, débruitage, netteté — activables, aperçu avant/après.                                                        |
+| Détection (heuristiques) | Murs (morphologie), issues de secours et cheminements (vert), matériel incendie (rouge), « Vous êtes ici » (bleu), avec confiance.                            |
+| Texte                    | OCR Tesseract (fra + eng) en arrière-plan, fusion des noms sur 2 lignes, rattachement aux pièces, **recherche** de pièce.                                     |
+| Échelle                  | **Porte de 90 cm** (2 touchers, ±10 %), estimation par la médiane des portes détectées, étalonnage 2 points + distance ; méthode et incertitude enregistrées. |
+| Orientation              | Entrée de référence → entrée des secours en bas ; rotation libre (2 doigts, Maj + molette, boutons).                                                          |
+| Modes                    | **Modifier** (outils, annuler/rétablir, file « à vérifier »), **Valider** (version horodatée), **Consultation** (calques, sorties).                           |
+| Stockage                 | IndexedDB (plans, photos, versions), sauvegarde automatique ; exports JSON, SVG, GeoJSON, annotation.                                                         |
+| Évaluation               | CLI moteur sur `plans/` + rapport Markdown Python (`ml/eval`).                                                                                                |
 
 Mesures sur un PC portable (Chrome) : **photo → premier plan affiché en 2 à 2,5 s**
 (objectif < 10 s), OCR ensuite en arrière-plan (≈ 6 s). La photo de 16 Mpx `plans/R.jpg`
@@ -64,7 +64,8 @@ cd ml && python -m uv run pytest
 4. **Vérification** : « Élément suivant » parcourt les détections les moins sûres ;
    corriger le type d'un équipement rouge (« Extincteur »), supprimer un faux positif
    (confirmation demandée), **Annuler / Rétablir**.
-5. **Étalonner** : toucher les deux extrémités d'un mur connu, saisir la distance.
+5. **Échelle par porte** : toucher les deux montants d'une porte, garder 0,90 m (ou
+   **Étalonner** : deux extrémités d'un mur connu + distance).
 6. **Entrée des secours** : toucher l'issue → le plan pivote, entrée en bas.
 7. **Valider** → mode **Consultation** : rechercher « bureau », mettre en évidence les
    sorties, masquer des calques, photo de fond + opacité, rotation libre puis ⌂.
@@ -94,7 +95,8 @@ Interfaces entre modules : l'UI ne connaît que l'API du `plan-engine`
   panneaux de consignes (d'où le placement des coins sur le dessin seul), murs en aplats
   gris mal gérés, portes et escaliers non détectés automatiquement.
 - Le matériel rouge est classé « à préciser » (pas encore de reconnaissance de pictogramme).
-- Échelle : pas de lecture automatique de barre d'échelle ni d'estimation par les portes.
+- Échelle : pas de lecture automatique de barre d'échelle ; l'échelle « porte » suppose une
+  porte de 90 cm (portes réelles de 73 à 93 cm : ±10 % environ).
 - Seules 3 à 4 des 7 photos de `plans/` sont exploitables (2 vignettes web de 300 px).
 - PWA testée sur Chrome/Edge desktop ; à valider sur iPadOS (mémoire WASM, stockage).
 
