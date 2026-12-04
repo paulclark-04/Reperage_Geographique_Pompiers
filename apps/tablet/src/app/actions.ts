@@ -24,7 +24,17 @@ import {
   type PlanElement,
   type Point,
 } from "@reperage/plan-schema";
-import { buildElement, calibrateLevel, confirm, type ToolId } from "../domain/editing";
+import {
+  applyDoorScaleEstimate,
+  buildElement,
+  calibrateBuildingLevel,
+  confirm,
+  estimateScaleFromDoors,
+  replaceRescaledLevel,
+  rescaleElementsBetween,
+  STANDARD_DOOR_WIDTH,
+  type ToolId,
+} from "../domain/editing";
 import { centerOn, fitView } from "../domain/view";
 import * as store from "../services/db";
 import { downloadBlob, slugify } from "../services/download";
@@ -300,7 +310,13 @@ export async function runOcr(levelId: string): Promise<void> {
     const res = await pipeline.runOcr(image, level0.scale.metersPerPixel);
     plan().commit(
       updateLevel(levelId, (l) => {
-        const next = pipeline.applyOcr(l, res.labels);
+        // L'échelle a pu changer pendant l'OCR (étalonnage juste après l'import).
+        const labels = rescaleElementsBetween(
+          res.labels,
+          level0.scale.metersPerPixel,
+          l.scale.metersPerPixel,
+        );
+        const next = pipeline.applyOcr(l, labels);
         // Libellé du niveau lu sur le plan, si l'utilisateur ne l'a pas changé.
         const isDefault = /^(RDC|Niveau \d+)$/.test(l.label);
         return res.levelLabel && isDefault
@@ -328,16 +344,18 @@ export function toolPoint(p: Point): void {
   const { tool, draft, toolOptions } = ui();
   const level = currentLevel();
   if (!level) return;
-  const points = [...draft, p];
   const needed =
-    { door: 2, calibrate: 2 }[tool as "door" | "calibrate"] ?? (isFreeTool(tool) ? Infinity : 1);
+    { door: 2, calibrate: 2, doorScale: 2 }[tool as "door" | "calibrate" | "doorScale"] ??
+    (isFreeTool(tool) ? Infinity : 1);
+  // Après une saisie annulée, le brouillon est complet : on repart de ce toucher.
+  const points = draft.length >= needed ? [p] : [...draft, p];
   if (points.length < needed) {
     ui().set({ draft: points });
     return;
   }
-  if (tool === "calibrate") {
+  if (tool === "calibrate" || tool === "doorScale") {
     ui().set({ draft: points });
-    askCalibration(level, points[0]!, points[1]!);
+    askCalibration(level, points[0]!, points[1]!, tool === "doorScale");
     return;
   }
   if (tool === "entrance") {
@@ -436,29 +454,64 @@ export function focusNextToReview(queue: PlanElement[], w: number, h: number): v
   });
 }
 
-function askCalibration(level: Level, a: Point, b: Point): void {
+/**
+ * Demande la distance réelle entre les deux points touchés. Échelle « par
+ * porte » (EF-P5) : distance pré-remplie à 0,90 m (modifiable), méthode
+ * `doorWidth`, incertitude ±10 % au moins.
+ */
+function askCalibration(level: Level, a: Point, b: Point, door = false): void {
+  // Points en pixels de l'image redressée : indépendants d'un changement d'échelle.
+  const mpp = level.scale.metersPerPixel;
+  const aPx: Point = [a[0] / mpp, a[1] / mpp];
+  const bPx: Point = [b[0] / mpp, b[1] / mpp];
   ui().set({
     dialog: {
       kind: "prompt",
-      title: "Étalonnage de l'échelle",
-      label: "Distance réelle entre les deux points (mètres)",
+      title: door ? "Échelle par porte" : "Étalonnage de l'échelle",
+      label: door
+        ? "Largeur de la porte touchée (mètres ; porte standard : 0,90)"
+        : "Distance réelle entre les deux points (mètres)",
+      initial: door ? formatMeters(STANDARD_DOOR_WIDTH) : undefined,
       inputMode: "decimal",
       onSubmit: (v) => {
         const d = Number(v.replace(",", "."));
-        if (!Number.isFinite(d) || d <= 0) return ui().notify("Distance invalide.");
+        if (!Number.isFinite(d) || d <= 0) {
+          ui().set({ draft: [] });
+          return ui().notify("Distance invalide.");
+        }
         try {
-          plan().commit(updateLevel(level.id, (l) => calibrateLevel(l, a, b, d)));
-          ui().set({ draft: [], tool: "select", fitRequest: ui().fitRequest + 1 });
-          const s = currentLevel()!.scale;
-          ui().notify(
-            `Échelle : ${(s.metersPerPixel * 100).toFixed(2)} cm/px (±${Math.round(s.uncertainty * 100)} %)`,
-          );
+          // Recalcul sur le niveau À JOUR (l'OCR a pu le modifier pendant la saisie).
+          plan().commit((bld) => calibrateBuildingLevel(bld, level.id, aPx, bPx, d, door));
+          announceScale();
         } catch (e) {
+          ui().set({ draft: [] });
           fail(e, "Étalonnage");
         }
       },
     },
   });
+}
+
+const formatMeters = (m: number) => m.toFixed(2).replace(".", ",");
+
+/** Après un changement d'échelle : recadrage et annonce de la nouvelle échelle. */
+function announceScale(): void {
+  ui().set({ draft: [], tool: "select", fitRequest: ui().fitRequest + 1 });
+  const s = currentLevel()?.scale;
+  if (s)
+    ui().notify(
+      `Échelle : ${(s.metersPerPixel * 100).toFixed(2)} cm/px (±${Math.round(s.uncertainty * 100)} %)`,
+    );
+}
+
+/** Échelle estimée par la médiane des largeurs des portes du niveau (supposées de 90 cm). */
+export function applyDoorScaleFromDetections(): void {
+  const level = currentLevel();
+  if (!level) return;
+  const est = estimateScaleFromDoors(level);
+  if (!est) return ui().notify("Aucune porte détectée : utilisez « Échelle par porte ».");
+  plan().commit((b) => replaceRescaledLevel(b, applyDoorScaleEstimate(level, est)));
+  announceScale();
 }
 
 function setEntranceAt(level: Level, p: Point): void {

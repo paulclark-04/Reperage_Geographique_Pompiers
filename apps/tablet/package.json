@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "copy-vendor": "node scripts/copy-vendor.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@reperage/plan-engine": "workspace:*",

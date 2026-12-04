@@ -8,6 +8,9 @@ import {
   distanceToElement,
   mapElementPoints,
   rescaleLevel,
+  scaleElement,
+  type Building,
+  type Door,
   type ElementKind,
   type EquipmentType,
   type Level,
@@ -29,6 +32,7 @@ export type ToolId =
   | "label"
   | "youAreHere"
   | "calibrate"
+  | "doorScale"
   | "entrance";
 
 /** Nombre de points nécessaires (null = polyligne/polygone libre, terminée par l'utilisateur). */
@@ -45,6 +49,7 @@ export const TOOL_POINTS: Record<ToolId, number | null> = {
   label: 1,
   youAreHere: 1,
   calibrate: 2,
+  doorScale: 2,
   entrance: 1,
 };
 
@@ -69,6 +74,7 @@ export const TOOL_LABELS_FR: Record<ToolId, string> = {
   label: "Texte",
   youAreHere: "Vous êtes ici",
   calibrate: "Étalonner l'échelle",
+  doorScale: "Échelle par porte",
   entrance: "Entrée de référence",
 };
 
@@ -85,6 +91,7 @@ export const TOOL_HINTS_FR: Record<ToolId, string> = {
   label: "Touchez l'emplacement du texte.",
   youAreHere: "Touchez l'emplacement « Vous êtes ici ».",
   calibrate: "Touchez deux points dont vous connaissez la distance réelle.",
+  doorScale: "Touchez les deux montants d'une porte (porte standard : 90 cm).",
   entrance: "Touchez la porte ou l'issue par laquelle arrivent les secours.",
 };
 
@@ -203,21 +210,44 @@ export function confirm(el: PlanElement): PlanElement {
   return el.status === "auto" ? { ...el, status: "confirmed" } : el;
 }
 
+/** Largeur d'une porte standard (m) : base de l'échelle « par porte » (EF-P5). */
+export const STANDARD_DOOR_WIDTH = 0.9;
+
 /**
- * Étalonnage manuel : deux points (mètres, échelle actuelle) et la distance
- * réelle. Renvoie le niveau ré-échelonné avec méthode et incertitude.
- * Incertitude : ±2 px de pointage aux deux extrémités + 1 % de saisie.
+ * Incertitude minimale d'une échelle déduite d'une porte : les portes réelles
+ * vont de 73 à 93 cm (cahier des charges ENF-9, erreur d'environ 10 % acceptée).
  */
-export function calibrateLevel(level: Level, a: Point, b: Point, realDistance: number): Level {
+export const DOOR_SCALE_UNCERTAINTY = 0.1;
+
+export type CalibrationOptions = {
+  /** `manual` (distance mesurée) ou `doorWidth` (porte supposée standard). */
+  method?: "manual" | "doorWidth";
+  /** Incertitude minimale (ex. 0,1 pour une porte). */
+  minUncertainty?: number;
+};
+
+/**
+ * Étalonnage à deux points : deux points (mètres, échelle actuelle) et la
+ * distance réelle. Renvoie le niveau ré-échelonné avec méthode et incertitude.
+ * Incertitude : ±2 px de pointage aux deux extrémités + 1 % de saisie, au
+ * moins `minUncertainty` (porte : ±10 %).
+ */
+export function calibrateLevel(
+  level: Level,
+  a: Point,
+  b: Point,
+  realDistance: number,
+  opts: CalibrationOptions = {},
+): Level {
   const mpp = level.scale.metersPerPixel;
   const pixels = distance(a, b) / mpp;
-  if (pixels < 1 || realDistance <= 0)
+  if (pixels < 1 || !(realDistance > 0))
     throw new Error("Étalonnage impossible : points trop proches");
   const newMpp = realDistance / pixels;
   const scale: Scale = {
     metersPerPixel: newMpp,
-    method: "manual",
-    uncertainty: Math.min(1, 4 / pixels + 0.01),
+    method: opts.method ?? "manual",
+    uncertainty: Math.min(1, Math.max(opts.minUncertainty ?? 0, 4 / pixels + 0.01)),
     calibration: {
       p1: [a[0] / mpp, a[1] / mpp],
       p2: [b[0] / mpp, b[1] / mpp],
@@ -225,6 +255,128 @@ export function calibrateLevel(level: Level, a: Point, b: Point, realDistance: n
     },
   };
   return rescaleLevel(level, scale);
+}
+
+/** Échelle « porte » : les deux montants touchés sont supposés distants de `doorWidth`. */
+export function calibrateFromDoor(
+  level: Level,
+  a: Point,
+  b: Point,
+  doorWidth = STANDARD_DOOR_WIDTH,
+): Level {
+  return calibrateLevel(level, a, b, doorWidth, {
+    method: "doorWidth",
+    minUncertainty: DOOR_SCALE_UNCERTAINTY,
+  });
+}
+
+export type DoorScaleEstimate = {
+  metersPerPixel: number;
+  /** Médiane des largeurs de portes en pixels de l'image redressée. */
+  medianPixels: number;
+  doorCount: number;
+  uncertainty: number;
+};
+
+/**
+ * Estimation automatique de l'échelle par la médiane des largeurs (px) des
+ * portes détectées du niveau, supposées standard (90 cm). La médiane résiste à quelques
+ * fausses détections ; avec moins de 3 portes, l'incertitude passe à ±20 %.
+ * Renvoie null s'il n'y a aucune porte exploitable.
+ */
+export function estimateScaleFromDoors(
+  level: Level,
+  doorWidth = STANDARD_DOOR_WIDTH,
+): DoorScaleEstimate | null {
+  const mpp = level.scale.metersPerPixel;
+  // Portes DÉTECTÉES seulement (PRD A1) : l'outil manuel borne la largeur à 0,30 m,
+  // ce qui fausserait la médiane sur une photo de faible résolution.
+  const widths = level.elements
+    .filter((e): e is Door => e.kind === "door" && e.source === "auto")
+    .map((d) => d.width / mpp)
+    .filter((px) => Number.isFinite(px) && px >= 2)
+    .sort((x, y) => x - y);
+  const n = widths.length;
+  if (n === 0) return null;
+  const mid = Math.floor(n / 2);
+  const medianPixels = n % 2 ? widths[mid]! : (widths[mid - 1]! + widths[mid]!) / 2;
+  return {
+    metersPerPixel: doorWidth / medianPixels,
+    medianPixels,
+    doorCount: n,
+    uncertainty: n >= 3 ? DOOR_SCALE_UNCERTAINTY : 0.2,
+  };
+}
+
+/** Applique une estimation par les portes au niveau (méthode `doorWidth`). */
+export function applyDoorScaleEstimate(level: Level, est: DoorScaleEstimate): Level {
+  return rescaleLevel(level, {
+    metersPerPixel: est.metersPerPixel,
+    method: "doorWidth",
+    uncertainty: est.uncertainty,
+  });
+}
+
+/**
+ * Étalonne le niveau `levelId` du bâtiment À JOUR à partir de deux points exprimés en
+ * pixels de l'image redressée (indépendants de l'échelle). Les points sont saisis avant
+ * la fenêtre de saisie de la distance : entre-temps l'OCR peut avoir modifié le niveau,
+ * qu'il ne faut pas écraser avec une copie périmée.
+ */
+export function calibrateBuildingLevel(
+  b: Building,
+  levelId: string,
+  aPx: Point,
+  bPx: Point,
+  realDistance: number,
+  door: boolean,
+): Building {
+  const level = b.levels.find((l) => l.id === levelId);
+  if (!level) return b;
+  const mpp = level.scale.metersPerPixel;
+  const a: Point = [aPx[0] * mpp, aPx[1] * mpp];
+  const c: Point = [bPx[0] * mpp, bPx[1] * mpp];
+  const next = door
+    ? calibrateFromDoor(level, a, c, realDistance)
+    : calibrateLevel(level, a, c, realDistance);
+  return replaceRescaledLevel(b, next);
+}
+
+/**
+ * Convertit des éléments calculés à l'échelle `fromMpp` vers l'échelle `toMpp` (ex. OCR
+ * lancé avant un étalonnage et terminé après).
+ */
+export function rescaleElementsBetween(
+  elements: PlanElement[],
+  fromMpp: number,
+  toMpp: number,
+): PlanElement[] {
+  if (fromMpp === toMpp) return elements;
+  const factor = toMpp / fromMpp;
+  return elements.map((e) => scaleElement(e, factor));
+}
+
+/**
+ * Remplace un niveau ré-échelonné dans le bâtiment et garde l'entrée de
+ * référence cohérente (sa position est en mètres du niveau : elle doit suivre
+ * le changement d'échelle, sinon elle « glisse » sur le plan).
+ */
+export function replaceRescaledLevel(b: Building, next: Level): Building {
+  const prev = b.levels.find((l) => l.id === next.id);
+  const e = b.referenceEntrance;
+  const factor = prev ? next.scale.metersPerPixel / prev.scale.metersPerPixel : 1;
+  return {
+    ...b,
+    levels: b.levels.map((l) => (l.id === next.id ? next : l)),
+    ...(e && e.levelId === next.id && factor !== 1
+      ? {
+          referenceEntrance: {
+            ...e,
+            position: [e.position[0] * factor, e.position[1] * factor] as Point,
+          },
+        }
+      : {}),
+  };
 }
 
 /** Éléments à vérifier en priorité : détections auto, confiance croissante. */
