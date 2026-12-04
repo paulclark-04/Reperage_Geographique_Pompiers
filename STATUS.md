@@ -88,16 +88,17 @@ Un lot est « fait » quand trois conditions sont remplies :
 
 ## Bloqué par l'équipe
 
-| Sujet                                                                                             | Qui                   | Bouchon en place                                                                                        |
-| ------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------- |
-| Accès en écriture au dépôt (collaborateur), puis PR des lots vers le dépôt de l'équipe            | Vianney               | Fork + PR empilées #1 à #9 dans le fork                                                                 |
-| **Vrais messages de la station** : format exact, URL et port, trame de vie toutes les 15 s        | Vianney, Mahmoud      | Fausse station `pnpm station:sim` = comportement de référence (`docs/tracking.md`, ADR 0009)            |
-| Page en `https://` contre station en `ws://` (contenu mixte) ; tablette retenue (iPad ou Android) | Vianney               | Servir la PWA en `http://` local ou depuis la station ; test iPadOS à faire                             |
-| **Photos des plans de l'école** (T-01, T-02) et distances mesurées au ruban                       | Équipe                | `plans-ece/` vide ; `pnpm engine:run:ece` et `plans-ece/resultats.md` prêts ; test sauté si vide        |
-| Seuils du cdc : perte de liaison (5 s proposé), latence max, erreur de position acceptée          | Équipe + chef d'agrès | Constantes `LINK_LOST_MS` (5 s), option `idleTimeoutMs` (15 s) ; latence mesurée 8 à 9 ms côté tablette |
-| ADR 0007 (repère pompier) et ADR 0009 (transport) à valider avec l'intégration                    | Vianney, Mahmoud      | Statut « proposé »                                                                                      |
-| Portes détectées actives par défaut (précision ≈ 15 %) : garder ou désactiver ?                   | Équipe                | Actives, toutes « à vérifier »                                                                          |
-| Tests sur la chaîne réelle (T-07, T-08, T-09) avec le matériel                                    | Joseph, intégration   | Mêmes critères vérifiés sur le simulateur (`demo-tracking.test.ts`, `e2e/tracking.e2e.ts`)              |
+| Sujet                                                                                             | Qui                   | Bouchon en place                                                                                                               |
+| ------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Accès en écriture au dépôt (collaborateur), puis PR des lots vers le dépôt de l'équipe            | Vianney               | Fork + PR empilées #1 à #9 dans le fork                                                                                        |
+| CI GitHub : les workflows ne tournent pas dans le fork (aucune exécution sur les PR #1 à #9)      | Paul                  | Porte locale complète avant chaque commit (tests, lint, typecheck, format, build, e2e) ; activer Actions dans l'onglet du fork |
+| **Vrais messages de la station** : format exact, URL et port, trame de vie toutes les 15 s        | Vianney, Mahmoud      | Fausse station `pnpm station:sim` = comportement de référence (`docs/tracking.md`, ADR 0009)                                   |
+| Page en `https://` contre station en `ws://` (contenu mixte) ; tablette retenue (iPad ou Android) | Vianney               | Servir la PWA en `http://` local ou depuis la station ; test iPadOS à faire                                                    |
+| **Photos des plans de l'école** (T-01, T-02) et distances mesurées au ruban                       | Équipe                | `plans-ece/` vide ; `pnpm engine:run:ece` et `plans-ece/resultats.md` prêts ; test sauté si vide                               |
+| Seuils du cdc : perte de liaison (5 s proposé), latence max, erreur de position acceptée          | Équipe + chef d'agrès | Constantes `LINK_LOST_MS` (5 s), option `idleTimeoutMs` (15 s) ; latence mesurée 8 à 9 ms côté tablette                        |
+| ADR 0007 (repère pompier) et ADR 0009 (transport) à valider avec l'intégration                    | Vianney, Mahmoud      | Statut « proposé »                                                                                                             |
+| Portes détectées actives par défaut (précision ≈ 15 %) : garder ou désactiver ?                   | Équipe                | Actives, toutes « à vérifier »                                                                                                 |
+| Tests sur la chaîne réelle (T-07, T-08, T-09) avec le matériel                                    | Joseph, intégration   | Mêmes critères vérifiés sur le simulateur (`demo-tracking.test.ts`, `e2e/tracking.e2e.ts`)                                     |
 
 ## Journal
 
