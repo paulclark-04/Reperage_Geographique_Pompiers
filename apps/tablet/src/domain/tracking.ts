@@ -143,12 +143,15 @@ export type DeviceAlert = {
   levelId: string | null;
   /** Écart d'étages depuis l'entrée au moment de l'alerte (affiché dans le bandeau). */
   floor: number;
+  /** L'étage de l'alerte n'a pas de plan (position reportée sur le niveau d'entrée). */
+  floorOffPlan: boolean;
   acknowledged: boolean;
   /** Le statut est redevenu normal (l'alerte reste affichée jusqu'à l'acquittement). */
   cleared: boolean;
 };
 
-export type TrailPoint = { p: Point; levelId: string | null; t: number };
+/** Point du fil d'Ariane ; `floor` sépare les tronçons d'étages sans plan. */
+export type TrailPoint = { p: Point; levelId: string | null; floor: number; t: number };
 
 export type DeviceTrack = {
   deviceId: string;
@@ -210,9 +213,13 @@ export function reduceMessage(
 
   const trail = prev?.trail ?? [];
   const tail = trail[trail.length - 1];
-  const moved = !tail || tail.levelId !== levelId || distance(tail.p, pose.m) >= TRAIL_MIN_STEP;
+  const moved =
+    !tail ||
+    tail.levelId !== levelId ||
+    tail.floor !== msg.floor ||
+    distance(tail.p, pose.m) >= TRAIL_MIN_STEP;
   const nextTrail = moved
-    ? [...trail, { p: pose.m, levelId, t: msg.receivedAt }].slice(-TRAIL_LENGTH)
+    ? [...trail, { p: pose.m, levelId, floor: msg.floor, t: msg.receivedAt }].slice(-TRAIL_LENGTH)
     : trail;
 
   const lost =
@@ -237,7 +244,7 @@ export function reduceMessage(
         lost,
         ignored: prev?.ignored ?? 0,
         recent,
-        alert: nextAlert(prev?.alert ?? null, msg, pose.m, levelId),
+        alert: nextAlert(prev?.alert ?? null, msg, pose.m, levelId, floorOffPlan),
       },
     },
   };
@@ -259,6 +266,7 @@ function nextAlert(
   msg: PositionMessage,
   position: Point,
   levelId: string | null,
+  floorOffPlan: boolean,
 ): DeviceAlert | null {
   if (isAlert(msg.status)) {
     if (alert && !alert.cleared) {
@@ -270,6 +278,7 @@ function nextAlert(
           position,
           levelId,
           floor: msg.floor,
+          floorOffPlan,
         };
       }
     }
@@ -279,6 +288,7 @@ function nextAlert(
       position,
       levelId,
       floor: msg.floor,
+      floorOffPlan,
       acknowledged: false,
       cleared: false,
     };
@@ -364,5 +374,24 @@ export function trackingReadiness(
   if (!level) return { ok: false, reason: "Le niveau de l'entrée n'existe plus." };
   if (level.scale.method === "provisional")
     return { ok: false, reason: "Fixez l'échelle du niveau d'entrée (porte ou 2 points)." };
+  // L'étage reçu de la balise désigne un niveau par son ordre : deux niveaux de même ordre
+  // rendraient l'étage ambigu (mauvaise pièce dans le bandeau d'alerte).
+  const orders = b.levels.map((l) => l.order);
+  const dup = b.levels.find((l, i) => orders.indexOf(l.order) !== i);
+  if (dup)
+    return {
+      ok: false,
+      reason: `Deux niveaux ont le même rang d'étage (« ${dup.label} ») : corrigez l'ordre des niveaux.`,
+    };
   return { ok: true, entrance: { levelId: e.levelId, position: e.position, heading: e.heading } };
+}
+
+/**
+ * Empreinte du repère de suivi d'un plan : version, entrée (position, direction, niveau),
+ * échelle et rang de chaque niveau. Si elle change, les positions déjà calculées (mètres du
+ * plan) ne sont plus valables.
+ */
+export function trackingPlanKey(b: Building, entrance: TrackingEntrance): string {
+  const levels = b.levels.map((l) => [l.id, l.order, l.scale.metersPerPixel]);
+  return JSON.stringify([b.id, b.metadata.version, entrance, levels]);
 }

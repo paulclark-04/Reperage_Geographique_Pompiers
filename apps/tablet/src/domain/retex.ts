@@ -132,7 +132,7 @@ export function buildRetex(
           at: iso(m.receivedAt),
           position: [round(a.position[0], 2), round(a.position[1], 2)],
           room: room ? (room.exact ? room.text : `près de ${room.text}`) : null,
-          floor: floorLabel(building, a.levelId, a.floor, d.floorOffPlan),
+          floor: floorLabel(building, a.levelId, a.floor, a.floorOffPlan),
           acknowledgedAfterS: null,
         };
         alerts.push(alert);

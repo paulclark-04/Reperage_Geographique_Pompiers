@@ -28,7 +28,8 @@ test("entrée + direction orientables, export JSON complet après validation", a
   await expect(heading).toContainText(`${(before + 15) % 360}°`);
   await capture(page, "a3-direction-entree");
 
-  // Validation puis export JSON (format natif = contrat d'échange).
+  // Validation (possible une fois le texte lu) puis export JSON (format natif = contrat d'échange).
+  await expect(page.getByText("Lecture du texte en cours…")).toHaveCount(0, { timeout: 60_000 });
   await page
     .getByRole("button", { name: /Valider/ })
     .first()

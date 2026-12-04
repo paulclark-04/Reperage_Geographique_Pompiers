@@ -16,6 +16,7 @@ import {
 } from "@reperage/tracking";
 import {
   EMPTY_TRACKING,
+  trackingPlanKey,
   acknowledgeAlert,
   activeAlerts,
   fromPlanPoint,
@@ -62,6 +63,13 @@ function stopClock(): void {
   clock = null;
 }
 
+/** Relance l'horloge et le verrou d'écran en mode Suivi (après un démontage de l'écran). */
+export function resumeTrackingClock(): void {
+  trk().set({ now: Date.now() });
+  startClock();
+  keepScreenOn(true);
+}
+
 /** Ouvre le mode Suivi si le plan le permet (validé, échelle fixée, entrée + direction). */
 export function enterTrackMode(): void {
   const b = usePlanStore.getState().building;
@@ -69,11 +77,23 @@ export function enterTrackMode(): void {
   const ready = trackingReadiness(b);
   if (!ready.ok) return ui().notify(`Suivi impossible : ${ready.reason}`);
   ctx = { building: b, entrance: ready.entrance };
-  // Autre plan que celui de l'affichage en mémoire : on repart de zéro (pas d'alerte fantôme).
-  if (trk().buildingId !== b.id) {
-    journal.forgetLast();
+  // Autre plan, ou même plan modifié depuis (échelle, entrée, niveaux, version) : les
+  // positions en mémoire ont été calculées dans l'ancien repère et seraient dessinées au
+  // mauvais endroit. On repart de zéro ; les sessions restent dans le journal.
+  const key = trackingPlanKey(b, ready.entrance);
+  if (trk().planKey !== key) {
+    const t = trk();
+    const hadAlerts = activeAlerts(t.state).length > 0;
+    if (t.planKey && t.buildingId === b.id && t.state.order.length > 0)
+      ui().notify(
+        "Plan modifié depuis le dernier suivi : positions" +
+          (hadAlerts ? " et alertes" : "") +
+          " effacées (elles restent dans le journal).",
+      );
+    if (t.buildingId !== b.id) journal.forgetLast();
     trk().set({
       buildingId: b.id,
+      planKey: key,
       state: EMPTY_TRACKING,
       followId: null,
       drawnPaths: [],
@@ -146,6 +166,8 @@ function startSource(
 ): void {
   stopSource();
   unlockAudio();
+  startClock();
+  keepScreenOn(true);
   source = s;
   trk().set({
     state: EMPTY_TRACKING,
@@ -354,6 +376,12 @@ export async function openDemoBuilding(): Promise<void> {
 export async function replaySession(sessionId: string): Promise<void> {
   const data = await journal.loadSession(sessionId);
   if (!data || data.messages.length === 0) return ui().notify("Session vide.");
+  const current = usePlanStore.getState().building;
+  if (current && current.metadata.version !== data.session.buildingVersion)
+    ui().notify(
+      `Attention : session enregistrée sur la version ${data.session.buildingVersion} du plan, ` +
+        `rejouée sur la version ${current.metadata.version} (positions et pièces peuvent différer).`,
+    );
   const label = `${data.session.label} — ${new Date(data.session.startedAt).toLocaleString("fr-FR")}`;
   confirmNewSession(() => {
     trk().set({ replaying: sessionId });

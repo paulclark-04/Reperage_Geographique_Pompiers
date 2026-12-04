@@ -18,6 +18,8 @@ type TrackingUi = {
   state: TrackingState;
   /** Plan pour lequel `state` a été construit (remis à zéro si on suit un autre plan). */
   buildingId: string | null;
+  /** Repère du plan de l'affichage en mémoire (voir trackingPlanKey). */
+  planKey: string | null;
   /** Réception demandée par l'utilisateur (reste vraie pendant les reconnexions). */
   running: boolean;
   /** Session du journal en cours de rejeu (null = direct). */
@@ -43,6 +45,7 @@ type TrackingUi = {
 export const useTrackingStore = create<TrackingUi>((set) => ({
   state: EMPTY_TRACKING,
   buildingId: null,
+  planKey: null,
   running: false,
   replaying: null,
   journalVersion: 0,

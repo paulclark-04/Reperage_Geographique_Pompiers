@@ -26,7 +26,8 @@ export function AlertBanner({
         const a = d.alert!;
         const level = building.levels.find((l) => l.id === a.levelId);
         const entranceLevel = building.referenceEntrance?.levelId;
-        const room = level && !d.floorOffPlan ? roomAt(level, a.position) : null;
+        // Étage et pièce de l'alerte figés à son déclenchement (pas ceux d'où est le pompier).
+        const room = level && !a.floorOffPlan ? roomAt(level, a.position) : null;
         const approx = room && level?.id !== entranceLevel;
         return (
           <div
@@ -49,7 +50,7 @@ export function AlertBanner({
                     ? room.text
                     : `près de ${room.text}`
                   : "Pièce inconnue"}
-                {` · ${floorLabel(building, a.levelId, a.floor, d.floorOffPlan)}`} · depuis{" "}
+                {` · ${floorLabel(building, a.levelId, a.floor, a.floorOffPlan)}`} · depuis{" "}
                 {formatAge(Math.max(0, now - a.since))}
                 {a.cleared ? " · statut revenu à normal" : ""}
               </span>

@@ -16,7 +16,13 @@ import {
   selectLevel,
   validatePlan,
 } from "../app/actions";
-import { confirmStop, enterTrackMode, exitTrackMode, stopTracking } from "../app/tracking";
+import {
+  confirmStop,
+  enterTrackMode,
+  exitTrackMode,
+  resumeTrackingClock,
+  stopTracking,
+} from "../app/tracking";
 import { unlockAudio } from "../services/alarm";
 import { AlertBanner } from "../components/AlertBanner";
 import { ConsultPanel } from "../components/ConsultPanel";
@@ -39,12 +45,18 @@ export function BuildingScreen() {
   const [showMenu, setShowMenu] = useState(false);
   const level = building.levels.find((l) => l.id === ui.levelId) ?? building.levels[0];
   const work = level ? ui.work[level.id] : undefined;
+  const ocrRunning = Object.values(ui.work).some((w) => w?.ocr === "running");
   // Position recalée sur la porte désignée si elle a été déplacée pendant l'édition.
   const synced = useMemo(() => syncReferenceEntrance(building).referenceEntrance, [building]);
   const entrance = synced && synced.levelId === level?.id ? synced : undefined;
 
-  // Quitter l'écran arrête la réception des positions et l'alarme.
+  // Quitter l'écran arrête la réception des positions et l'alarme. L'horloge du Suivi suit
+  // le mode (et survit au double montage de React StrictMode en développement).
   useEffect(() => stopTracking, []);
+  useEffect(() => {
+    if (ui.mode !== "track") return;
+    resumeTrackingClock();
+  }, [ui.mode]);
 
   // iPadOS suspend l'audio après une veille : chaque toucher en mode Suivi le relance.
   useEffect(() => {
@@ -149,7 +161,9 @@ export function BuildingScreen() {
           <button
             className="btn primary"
             onClick={() => void validatePlan()}
-            disabled={!level?.source}
+            // La lecture du texte modifierait le plan après sa validation.
+            disabled={!level?.source || ocrRunning}
+            title={ocrRunning ? "Lecture du texte en cours…" : undefined}
           >
             ✔ Valider
           </button>

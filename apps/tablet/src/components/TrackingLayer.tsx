@@ -12,10 +12,12 @@ const pts = (p: Point[]) => p.map(([x, y]) => `${x},${y}`).join(" ");
 
 export function TrackingLayer({
   levelId,
+  entranceLevelId,
   sym,
   rotDeg,
 }: {
   levelId: string;
+  entranceLevelId: string;
   /** Taille d'un symbole en mètres (voir PlanCanvas). */
   sym: number;
   rotDeg: number;
@@ -25,7 +27,13 @@ export function TrackingLayer({
   return (
     <g data-testid="tracking-layer" pointerEvents="none">
       {devices.map((d) => (
-        <Trail key={`t-${d.deviceId}`} d={d} levelId={levelId} sym={sym} />
+        <Trail
+          key={`t-${d.deviceId}`}
+          d={d}
+          levelId={levelId}
+          entranceLevelId={entranceLevelId}
+          sym={sym}
+        />
       ))}
       {devices
         .filter((d) => d.levelId === levelId)
@@ -40,7 +48,14 @@ export function TrackingLayer({
           />
         ))}
       {devices
-        .filter((d) => d.alert && d.alert.levelId === levelId && d.levelId !== levelId)
+        // Anneau d'alerte laissé à la position de l'alerte quand le pompier est affiché ailleurs
+        // (autre niveau, ou étage sans plan reporté sur ce niveau).
+        .filter(
+          (d) =>
+            d.alert &&
+            d.alert.levelId === levelId &&
+            (d.levelId !== levelId || d.alert.floorOffPlan !== d.floorOffPlan),
+        )
         .map((d) => (
           <circle
             key={`a-${d.deviceId}`}
@@ -60,34 +75,43 @@ export function TrackingLayer({
 const Trail = memo(function Trail({
   d,
   levelId,
+  entranceLevelId,
   sym,
 }: {
   d: DeviceTrack;
   levelId: string;
+  entranceLevelId: string;
   sym: number;
 }) {
-  // Morceaux consécutifs sur ce niveau (un pompier peut changer d'étage).
-  const runs: Point[][] = [];
+  // Morceaux consécutifs sur ce niveau et le même étage (un pompier peut changer d'étage).
+  // Un étage sans plan est reporté sur le niveau d'entrée : son tronçon est estompé pour ne
+  // pas laisser croire que le pompier a parcouru ce niveau-là.
+  const runs: { points: Point[]; offPlan: boolean }[] = [];
   let run: Point[] = [];
+  let floor: number | null = null;
+  const close = () => {
+    // Sur le niveau d'entrée, seul l'étage 0 a son plan ; les autres étages y sont reportés.
+    if (run.length) runs.push({ points: run, offPlan: levelId === entranceLevelId && floor !== 0 });
+    run = [];
+  };
   for (const t of d.trail) {
+    if (t.levelId !== levelId || t.floor !== floor) close();
+    floor = t.floor;
     if (t.levelId === levelId) run.push(t.p);
-    else if (run.length) {
-      runs.push(run);
-      run = [];
-    }
   }
-  if (run.length) runs.push(run);
+  close();
   return (
     <g>
       {runs
-        .filter((r) => r.length > 1)
+        .filter((r) => r.points.length > 1)
         .map((r, i) => (
           <polyline
             key={i}
-            points={pts(r)}
+            points={pts(r.points)}
             fill="none"
             stroke={deviceColor(d.index)}
-            strokeOpacity={0.75}
+            strokeOpacity={r.offPlan ? 0.25 : 0.75}
+            data-off-plan={r.offPlan || undefined}
             strokeWidth={sym * 0.22}
             strokeLinecap="round"
             strokeLinejoin="round"
