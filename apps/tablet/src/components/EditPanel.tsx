@@ -7,6 +7,7 @@ import {
   type EquipmentType,
 } from "@reperage/plan-schema";
 import {
+  applyDoorScaleFromDetections,
   cancelDraft,
   confirmAll,
   confirmSelected,
@@ -18,7 +19,13 @@ import {
   runOcr,
   updateSelected,
 } from "../app/actions";
-import { MIN_FREE_POINTS, reviewQueue, TOOL_LABELS_FR, type ToolId } from "../domain/editing";
+import {
+  estimateScaleFromDoors,
+  MIN_FREE_POINTS,
+  reviewQueue,
+  TOOL_LABELS_FR,
+  type ToolId,
+} from "../domain/editing";
 import { usePlanStore } from "../store/planStore";
 import { useUiStore } from "../store/uiStore";
 
@@ -47,6 +54,7 @@ export function EditPanel({
   const selected = level.elements.find((e) => e.id === ui.selectedId);
   const queue = reviewQueue(level.elements);
   const work = ui.work[level.id];
+  const doorEstimate = estimateScaleFromDoors(level);
   const confirmDanger = (title: string, message: string, onConfirm: () => void) =>
     ui.set({
       dialog: {
@@ -132,7 +140,31 @@ export function EditPanel({
         >
           📏 Étalonner (2 points)
         </button>
-        <p className="muted">
+        <button
+          className={`btn ${ui.tool === "doorScale" ? "active" : ""}`}
+          onClick={() => ui.setTool("doorScale")}
+        >
+          🚪 Échelle par porte (90 cm)
+        </button>
+        {doorEstimate && (
+          <button
+            className="btn small"
+            onClick={() =>
+              ui.set({
+                dialog: {
+                  kind: "confirm",
+                  title: "Estimer l'échelle avec les portes ?",
+                  message: `${doorEstimate.doorCount} porte(s) sur ce niveau, largeur médiane ${Math.round(doorEstimate.medianPixels)} px, supposée de 90 cm : ${(doorEstimate.metersPerPixel * 100).toFixed(2)} cm/px (±${Math.round(doorEstimate.uncertainty * 100)} %). Vérifiez d'abord les portes détectées.`,
+                  confirmLabel: "Appliquer",
+                  onConfirm: applyDoorScaleFromDetections,
+                },
+              })
+            }
+          >
+            Estimer avec les portes ({doorEstimate.doorCount})
+          </button>
+        )}
+        <p className="muted" data-testid="scale-status">
           {level.scale.method === "provisional"
             ? "Échelle provisoire (non étalonnée)."
             : `${(level.scale.metersPerPixel * 100).toFixed(2)} cm/px — ${scaleMethodFr(level.scale.method)}, ±${Math.round(level.scale.uncertainty * 100)} %`}

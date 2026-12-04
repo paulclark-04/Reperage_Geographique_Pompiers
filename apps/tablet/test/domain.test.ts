@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   createAutoElement,
+  createBuilding,
   createLevel,
   createManualElement,
   type Level,
 } from "@reperage/plan-schema";
 import {
+  applyDoorScaleEstimate,
   buildElement,
+  calibrateFromDoor,
   calibrateLevel,
+  estimateScaleFromDoors,
+  replaceRescaledLevel,
   DEFAULT_TOOL_OPTIONS,
   hitTest,
   mergeDetections,
@@ -188,5 +193,75 @@ describe("édition", () => {
       auto.id,
       fresh.id,
     ]);
+  });
+});
+
+describe("échelle par porte (EF-P5)", () => {
+  const door = (width: number, x = 0) =>
+    createAutoElement({ kind: "door", position: [x, 0], width, angle: 0, swing: "unknown" }, 0.5);
+
+  it("deux touchers sur les montants : 0,90 m / distance en px, méthode doorWidth, ±10 %", () => {
+    const level = createLevel("RDC", 0); // provisoire : 0,02 m/px
+    // 1,2 m à l'échelle provisoire = 60 px → 0,90 / 60 = 0,015 m/px.
+    const out = calibrateFromDoor(level, [1, 1], [2.2, 1]);
+    expect(out.scale.metersPerPixel).toBeCloseTo(0.015);
+    expect(out.scale.method).toBe("doorWidth");
+    expect(out.scale.uncertainty).toBeCloseTo(0.1);
+    expect(out.scale.calibration?.distanceMeters).toBeCloseTo(0.9);
+    expect(out.scale.calibration?.p1).toEqual([50, 50]);
+  });
+
+  it("largeur modifiable (porte de 0,80 m) et incertitude de pointage si la porte est petite", () => {
+    const level = createLevel("RDC", 0);
+    // 0,2 m = 10 px : ±2 px de pointage aux deux bouts → 4/10 + 1 % = 41 %.
+    const out = calibrateFromDoor(level, [0, 0], [0.2, 0], 0.8);
+    expect(out.scale.metersPerPixel).toBeCloseTo(0.08);
+    expect(out.scale.uncertainty).toBeCloseTo(0.41);
+  });
+
+  it("refuse deux points confondus", () => {
+    expect(() => calibrateFromDoor(createLevel("RDC", 0), [1, 1], [1, 1])).toThrow();
+  });
+
+  it("estimation automatique : médiane des largeurs de portes en px", () => {
+    // Échelle provisoire 0,02 m/px : largeurs 1,0 / 1,2 / 1,4 / 6 m = 50 / 60 / 70 / 300 px.
+    const level = {
+      ...createLevel("RDC", 0),
+      elements: [door(1.0), door(1.2, 5), door(1.4, 10), door(6, 20)],
+    };
+    const est = estimateScaleFromDoors(level)!;
+    expect(est.doorCount).toBe(4);
+    expect(est.medianPixels).toBeCloseTo(65); // (60 + 70) / 2 : la fausse porte de 300 px ne pèse pas
+    expect(est.metersPerPixel).toBeCloseTo(0.9 / 65);
+    expect(est.uncertainty).toBeCloseTo(0.1);
+    const out = applyDoorScaleEstimate(level, est);
+    expect(out.scale.method).toBe("doorWidth");
+    const d = out.elements[1]!;
+    expect(d.kind === "door" && d.width).toBeCloseTo((60 * 0.9) / 65);
+  });
+
+  it("estimation : incertitude ±20 % sous 3 portes, null sans porte", () => {
+    expect(estimateScaleFromDoors(createLevel("RDC", 0))).toBeNull();
+    const one = { ...createLevel("RDC", 0), elements: [door(1.8)] };
+    const est = estimateScaleFromDoors(one)!;
+    expect(est.medianPixels).toBeCloseTo(90);
+    expect(est.uncertainty).toBeCloseTo(0.2);
+  });
+
+  it("l'entrée de référence suit le changement d'échelle de son niveau", () => {
+    const level = createLevel("RDC", 0);
+    const other = createLevel("R+1", 1);
+    const b = {
+      ...createBuilding("Test"),
+      levels: [level, other],
+      referenceEntrance: { levelId: level.id, position: [2, 4] as [number, number] },
+    };
+    const scaled = calibrateFromDoor(level, [0, 0], [1.2, 0]); // 60 px → 0,015 m/px, facteur 0,75
+    const out = replaceRescaledLevel(b, scaled);
+    expect(out.referenceEntrance?.position[0]).toBeCloseTo(1.5);
+    expect(out.referenceEntrance?.position[1]).toBeCloseTo(3);
+    // Un autre niveau ré-échelonné ne déplace pas l'entrée.
+    const out2 = replaceRescaledLevel(b, calibrateFromDoor(other, [0, 0], [1.2, 0]));
+    expect(out2.referenceEntrance?.position).toEqual([2, 4]);
   });
 });

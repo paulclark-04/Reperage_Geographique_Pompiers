@@ -24,7 +24,17 @@ import {
   type PlanElement,
   type Point,
 } from "@reperage/plan-schema";
-import { buildElement, calibrateLevel, confirm, type ToolId } from "../domain/editing";
+import {
+  applyDoorScaleEstimate,
+  buildElement,
+  calibrateFromDoor,
+  calibrateLevel,
+  confirm,
+  estimateScaleFromDoors,
+  replaceRescaledLevel,
+  STANDARD_DOOR_WIDTH,
+  type ToolId,
+} from "../domain/editing";
 import { centerOn, fitView } from "../domain/view";
 import * as store from "../services/db";
 import { downloadBlob, slugify } from "../services/download";
@@ -330,14 +340,15 @@ export function toolPoint(p: Point): void {
   if (!level) return;
   const points = [...draft, p];
   const needed =
-    { door: 2, calibrate: 2 }[tool as "door" | "calibrate"] ?? (isFreeTool(tool) ? Infinity : 1);
+    { door: 2, calibrate: 2, doorScale: 2 }[tool as "door" | "calibrate" | "doorScale"] ??
+    (isFreeTool(tool) ? Infinity : 1);
   if (points.length < needed) {
     ui().set({ draft: points });
     return;
   }
-  if (tool === "calibrate") {
+  if (tool === "calibrate" || tool === "doorScale") {
     ui().set({ draft: points });
-    askCalibration(level, points[0]!, points[1]!);
+    askCalibration(level, points[0]!, points[1]!, tool === "doorScale");
     return;
   }
   if (tool === "entrance") {
@@ -436,29 +447,54 @@ export function focusNextToReview(queue: PlanElement[], w: number, h: number): v
   });
 }
 
-function askCalibration(level: Level, a: Point, b: Point): void {
+/**
+ * Demande la distance réelle entre les deux points touchés. Échelle « par
+ * porte » (EF-P5) : distance pré-remplie à 0,90 m (modifiable), méthode
+ * `doorWidth`, incertitude ±10 % au moins.
+ */
+function askCalibration(level: Level, a: Point, b: Point, door = false): void {
   ui().set({
     dialog: {
       kind: "prompt",
-      title: "Étalonnage de l'échelle",
-      label: "Distance réelle entre les deux points (mètres)",
+      title: door ? "Échelle par porte" : "Étalonnage de l'échelle",
+      label: door
+        ? "Largeur de la porte touchée (mètres ; porte standard : 0,90)"
+        : "Distance réelle entre les deux points (mètres)",
+      initial: door ? formatMeters(STANDARD_DOOR_WIDTH) : undefined,
       inputMode: "decimal",
       onSubmit: (v) => {
         const d = Number(v.replace(",", "."));
         if (!Number.isFinite(d) || d <= 0) return ui().notify("Distance invalide.");
         try {
-          plan().commit(updateLevel(level.id, (l) => calibrateLevel(l, a, b, d)));
-          ui().set({ draft: [], tool: "select", fitRequest: ui().fitRequest + 1 });
-          const s = currentLevel()!.scale;
-          ui().notify(
-            `Échelle : ${(s.metersPerPixel * 100).toFixed(2)} cm/px (±${Math.round(s.uncertainty * 100)} %)`,
-          );
+          const next = door ? calibrateFromDoor(level, a, b, d) : calibrateLevel(level, a, b, d);
+          applyScaledLevel(next);
         } catch (e) {
           fail(e, "Étalonnage");
         }
       },
     },
   });
+}
+
+const formatMeters = (m: number) => m.toFixed(2).replace(".", ",");
+
+/** Enregistre un niveau ré-échelonné (entrée de référence comprise) et l'annonce. */
+function applyScaledLevel(next: Level): void {
+  plan().commit((b) => replaceRescaledLevel(b, next));
+  ui().set({ draft: [], tool: "select", fitRequest: ui().fitRequest + 1 });
+  const s = next.scale;
+  ui().notify(
+    `Échelle : ${(s.metersPerPixel * 100).toFixed(2)} cm/px (±${Math.round(s.uncertainty * 100)} %)`,
+  );
+}
+
+/** Échelle estimée par la médiane des largeurs des portes du niveau (supposées de 90 cm). */
+export function applyDoorScaleFromDetections(): void {
+  const level = currentLevel();
+  if (!level) return;
+  const est = estimateScaleFromDoors(level);
+  if (!est) return ui().notify("Aucune porte sur ce niveau : utilisez « Échelle par porte ».");
+  applyScaledLevel(applyDoorScaleEstimate(level, est));
 }
 
 function setEntranceAt(level: Level, p: Point): void {
