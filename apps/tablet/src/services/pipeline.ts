@@ -182,7 +182,7 @@ export async function processLevel(
   timings.push(...pre.timings);
   const preprocessed = { ...pre.image, data: new Uint8ClampedArray(pre.image.data) };
 
-  onStage?.("Détection des murs, issues et équipements…");
+  onStage?.("Détection des murs, portes, issues et équipements…");
   const analysis = await eng.analyze(pre.image);
   timings.push(...analysis.timings);
 
