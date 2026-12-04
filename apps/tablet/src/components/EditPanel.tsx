@@ -168,14 +168,15 @@ export function EditPanel({
                 dialog: {
                   kind: "confirm",
                   title: "Estimer l'échelle avec les portes ?",
-                  message: `${doorEstimate.doorCount} porte(s) sur ce niveau, largeur médiane ${Math.round(doorEstimate.medianPixels)} px, supposée de 90 cm : ${(doorEstimate.metersPerPixel * 100).toFixed(2)} cm/px (±${Math.round(doorEstimate.uncertainty * 100)} %). Vérifiez d'abord les portes détectées.`,
+                  message: `${doorEstimate.doorCount} porte(s) détectée(s)${doorEstimate.unverifiedCount ? `, dont ${doorEstimate.unverifiedCount} non vérifiée(s)` : ""}, largeur médiane ${Math.round(doorEstimate.medianPixels)} px, supposée de 90 cm : ${(doorEstimate.metersPerPixel * 100).toFixed(2)} cm/px (±${Math.round(doorEstimate.uncertainty * 100)} %). Confirmez au moins 3 vraies portes pour passer à ±10 %.`,
                   confirmLabel: "Appliquer",
                   onConfirm: applyDoorScaleFromDetections,
                 },
               })
             }
           >
-            Estimer avec les portes ({doorEstimate.doorCount})
+            Estimer avec les portes ({doorEstimate.doorCount}
+            {doorEstimate.unverifiedCount ? `, ${doorEstimate.unverifiedCount} à vérifier` : ""})
           </button>
         )}
         <p className="muted" data-testid="scale-status">

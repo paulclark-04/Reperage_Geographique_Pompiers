@@ -10,6 +10,7 @@ import {
 } from "@reperage/plan-schema";
 import type { CV } from "./cv/opencv";
 import { detectColorElements } from "./steps/colors";
+import { detectDoors } from "./steps/doors";
 import { detectCorners, downscale, rectify } from "./steps/geometry";
 import { preprocess } from "./steps/preprocess";
 import { detectWalls } from "./steps/walls";
@@ -33,9 +34,12 @@ export function analyze(
   const timer = new StepTimer();
   const elements: PlanElement[] = [];
   if (opts.walls) {
-    elements.push(
-      ...timer.measure("walls", () => detectWalls(cv, img, { minLength: opts.minWallLength })),
-    );
+    const wallOpts = { minLength: opts.minWallLength };
+    const walls = timer.measure("walls", () => detectWalls(cv, img, wallOpts));
+    elements.push(...walls);
+    if (opts.doors) {
+      elements.push(...timer.measure("doors", () => detectDoors(cv, img, walls, wallOpts)));
+    }
   }
   if (opts.colors) elements.push(...timer.measure("colors", () => detectColorElements(cv, img)));
   const minConf = opts.minConfidence ?? 0;

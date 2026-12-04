@@ -17,6 +17,7 @@ import {
   rescaleElementsBetween,
   DEFAULT_TOOL_OPTIONS,
   hitTest,
+  DETECTED_KINDS,
   mergeDetections,
   moveElement,
   reviewQueue,
@@ -201,6 +202,7 @@ describe("édition", () => {
 describe("échelle par porte (EF-P5)", () => {
   const door = (width: number, x = 0) =>
     createAutoElement({ kind: "door", position: [x, 0], width, angle: 0, swing: "unknown" }, 0.5);
+  const confirmed = (width: number, x = 0) => ({ ...door(width, x), status: "confirmed" as const });
 
   it("deux touchers sur les montants : 0,90 m / distance en px, méthode doorWidth, ±10 %", () => {
     const level = createLevel("RDC", 0); // provisoire : 0,02 m/px
@@ -229,10 +231,11 @@ describe("échelle par porte (EF-P5)", () => {
     // Échelle provisoire 0,02 m/px : largeurs 1,0 / 1,2 / 1,4 / 6 m = 50 / 60 / 70 / 300 px.
     const level = {
       ...createLevel("RDC", 0),
-      elements: [door(1.0), door(1.2, 5), door(1.4, 10), door(6, 20)],
+      elements: [confirmed(1.0), confirmed(1.2, 5), confirmed(1.4, 10), confirmed(6, 20)],
     };
     const est = estimateScaleFromDoors(level)!;
     expect(est.doorCount).toBe(4);
+    expect(est.unverifiedCount).toBe(0);
     expect(est.medianPixels).toBeCloseTo(65); // (60 + 70) / 2 : la fausse porte de 300 px ne pèse pas
     expect(est.metersPerPixel).toBeCloseTo(0.9 / 65);
     expect(est.uncertainty).toBeCloseTo(0.1);
@@ -242,12 +245,35 @@ describe("échelle par porte (EF-P5)", () => {
     expect(d.kind === "door" && d.width).toBeCloseTo((60 * 0.9) / 65);
   });
 
-  it("estimation : incertitude ±20 % sous 3 portes, null sans porte", () => {
+  it("estimation : ±20 % sous 3 portes confirmées, ±30 % avec des portes non vérifiées", () => {
     expect(estimateScaleFromDoors(createLevel("RDC", 0))).toBeNull();
-    const one = { ...createLevel("RDC", 0), elements: [door(1.8)] };
+    const one = { ...createLevel("RDC", 0), elements: [confirmed(1.8)] };
     const est = estimateScaleFromDoors(one)!;
     expect(est.medianPixels).toBeCloseTo(90);
     expect(est.uncertainty).toBeCloseTo(0.2);
+    // 3 détections non vérifiées (précision mesurée ≈ 15 %) : jamais ±10 %.
+    const raw = { ...createLevel("RDC", 0), elements: [door(1), door(1.2, 5), door(1.4, 9)] };
+    const r = estimateScaleFromDoors(raw)!;
+    expect(r.unverifiedCount).toBe(3);
+    expect(r.uncertainty).toBeCloseTo(0.3);
+    // 3 confirmées + 2 fausses non vérifiées : seules les confirmées comptent.
+    const mixed = {
+      ...createLevel("RDC", 0),
+      elements: [confirmed(1), confirmed(1, 3), confirmed(1, 6), door(5, 9), door(5, 12)],
+    };
+    const m = estimateScaleFromDoors(mixed)!;
+    expect(m.doorCount).toBe(3);
+    expect(m.medianPixels).toBeCloseTo(50);
+    expect(m.uncertainty).toBeCloseTo(0.1);
+  });
+
+  it("une nouvelle analyse remplace les portes auto sans toucher aux confirmées", () => {
+    const keep = confirmed(1, 3);
+    const level = { ...createLevel("RDC", 0), elements: [door(1), keep] };
+    const once = mergeDetections(level, [door(1.1)], DETECTED_KINDS);
+    const twice = mergeDetections(once, [door(1.1)], DETECTED_KINDS);
+    expect(twice.elements.filter((e) => e.kind === "door")).toHaveLength(2);
+    expect(twice.elements).toContainEqual(keep);
   });
 
   it("l'entrée de référence suit le changement d'échelle de son niveau", () => {
