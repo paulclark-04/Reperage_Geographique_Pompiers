@@ -35,6 +35,8 @@ export interface FakeStationOptions extends SimulationOptions {
   /** Attendre le premier client avant de lancer le scénario. */
   waitForClient?: boolean;
   /** Appelé pour chaque message diffusé (journal). */
+  /** Délai de la trame de vie (ms), 10 s par défaut. */
+  keepaliveMs?: number;
   onBroadcast?: (message: StationMessage, clients: number) => void;
   /** Appelé à la fin du scénario (hors boucle). */
   onEnd?: () => void;
@@ -46,24 +48,40 @@ export interface FakeStation {
   close(): Promise<void>;
 }
 
+/** Trame de vie : `[]` si rien n'a été envoyé depuis ce délai (ADR 0009 : au moins toutes les 15 s). */
+export const KEEPALIVE_MS = 10_000;
+
 /** Démarre une fausse station. Résout quand le serveur écoute. */
 export function startFakeStation(opts: FakeStationOptions): Promise<FakeStation> {
   const timeline = simulate(opts.scenario, opts);
   const rateHz = effectiveOptions(opts.scenario, opts).rateHz ?? 1;
   const wss = new WebSocketServer({ port: opts.port, host: opts.host ?? "0.0.0.0" });
+  const keepaliveMs = opts.keepaliveMs ?? KEEPALIVE_MS;
+  let lastSentAt = Date.now();
+  const sendAll = (frame: string): number => {
+    let clients = 0;
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(frame);
+        clients += 1;
+      }
+    }
+    lastSentAt = Date.now();
+    return clients;
+  };
+  // Station sans pompier (fin de scénario, attente) : trame de vie pour que la tablette ne
+  // déclare pas la liaison morte.
+  const keepalive = setInterval(
+    () => {
+      if (Date.now() - lastSentAt >= keepaliveMs) sendAll("[]");
+    },
+    Math.max(100, keepaliveMs / 4),
+  );
 
   const player = new TimelinePlayer(
     timeline,
     (message) => {
-      const frame = JSON.stringify(message);
-      let clients = 0;
-      for (const client of wss.clients) {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(frame);
-          clients += 1;
-        }
-      }
-      opts.onBroadcast?.(message, clients);
+      opts.onBroadcast?.(message, sendAll(JSON.stringify(message)));
     },
     () => opts.onEnd?.(),
     {
@@ -74,9 +92,12 @@ export function startFakeStation(opts: FakeStationOptions): Promise<FakeStation>
   );
 
   return new Promise((resolve, reject) => {
-    wss.once("error", reject);
+    wss.once("error", (e) => {
+      clearInterval(keepalive);
+      reject(e);
+    });
     wss.once("listening", () => {
-      wss.off("error", reject);
+      wss.removeAllListeners("error");
       const address = wss.address();
       const port = typeof address === "object" && address !== null ? address.port : opts.port;
       if (opts.waitForClient) wss.once("connection", () => player.start());
@@ -86,6 +107,7 @@ export function startFakeStation(opts: FakeStationOptions): Promise<FakeStation>
         close: () =>
           new Promise<void>((done) => {
             player.stop();
+            clearInterval(keepalive);
             for (const client of wss.clients) client.terminate();
             wss.close(() => done());
           }),
