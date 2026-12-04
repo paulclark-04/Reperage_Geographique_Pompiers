@@ -97,13 +97,17 @@ Captures de référence : `docs/demo/suivi-*.png`.
    4 pastilles numérotées entrent par l'entrée des secours, chacune avec son fil d'Ariane ; la
    liste à droite donne la pièce, l'étage, l'âge du dernier message, la batterie et la
    fréquence mesurée. Toucher une ligne centre le plan sur le pompier.
-4. **■ Arrêter** (confirmation), scénario **« Couloir, porte, détresse »**, vitesse **×2** :
-   la pièce passe de « Couloir » à « Open space » ; à l'arrêt, **bandeau rouge** + bip, pastille
-   rouge à la dernière position. **Voir** centre le plan, **Acquitter** coupe le son.
-5. Scénario **« Perte de liaison »** : le pompier 2 se tait dans le local serveur ; après 5 s sa
-   pastille devient grise en pointillés et la liste affiche « liaison perdue ».
-6. **✎ Tracer des parcours** : dessiner au doigt un trajet, **＋ Pompier suivant** pour un
-   deuxième, **Terminer le tracé**, puis **Démarrer** : le simulateur rejoue ces trajets.
+4. **■ Arrêter** (confirmer « Arrêter »), scénario **« Couloir, porte, détresse »**, vitesse
+   **×2**, **▶ Démarrer la simulation**, confirmer **« Effacer et démarrer »** : la pièce passe de
+   « Couloir » à « Open space » ; quelques secondes après l'arrêt dans l'open space, **bandeau
+   rouge** + bip, pastille rouge à la dernière position. **Voir** centre le plan, **Acquitter**
+   coupe le son.
+5. Scénario **« Perte de liaison »**, **▶ Démarrer la simulation**, **« Effacer et démarrer »** :
+   le pompier 2 se tait dans le local serveur ; après 5 s sa pastille devient grise en
+   pointillés et la liste affiche « liaison perdue ».
+6. **✎ Tracer des parcours** : toucher successivement les points du trajet sur le plan (un
+   toucher = un point), **＋ Pompier suivant** pour un deuxième, **Terminer le tracé**, puis
+   **▶ Démarrer la simulation** (et « Effacer et démarrer ») : le simulateur rejoue ces trajets.
 7. **Journal (RETEX)** en bas du panneau : **▶ Rejouer** une session, **⬇ Exporter** le JSON.
 8. Station : dans un terminal, `pnpm station:sim --scenario quatre-pompiers --rate 2 --loop` ;
    dans l'application, source **Station**, adresse `ws://localhost:8080`, **▶ Démarrer la

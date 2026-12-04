@@ -12,28 +12,25 @@ const PORT = 18_765;
 let station: ChildProcess | null = null;
 
 test.beforeAll(async () => {
-  station = spawn(
-    "pnpm",
-    [
-      "exec",
-      "tsx",
-      "scripts/station-sim.ts",
-      "--port",
-      String(PORT),
-      "--host",
-      "127.0.0.1",
-      "--scenario",
-      "quatre-pompiers",
-      "--rate",
-      "2",
-      "--wait",
-      "--loop",
-    ],
-    { cwd: join(ROOT, "packages", "tracking"), stdio: "pipe" },
-  );
+  // tsx lancé directement par node : pas de shell, même commande sur tous les systèmes.
+  const tsx = join(ROOT, "packages", "tracking", "node_modules", "tsx", "dist", "cli.mjs");
+  const args = [tsx, "scripts/station-sim.ts", "--port", String(PORT), "--host", "127.0.0.1"];
+  args.push("--scenario", "quatre-pompiers", "--rate", "2", "--wait", "--loop");
+  station = spawn(process.execPath, args, {
+    cwd: join(ROOT, "packages", "tracking"),
+    stdio: "pipe",
+  });
+  let stderr = "";
+  station.stderr!.on("data", (d: Buffer) => (stderr += d.toString()));
   // Attendre que le serveur écoute (il affiche ses adresses).
   await new Promise<void>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error("station:sim n'a pas démarré")), 20_000);
+    const fail = (why: string) => {
+      clearTimeout(t);
+      reject(new Error(`station:sim ${why}\n${stderr}`));
+    };
+    const t = setTimeout(() => fail("n'a pas démarré en 20 s"), 20_000);
+    station!.on("error", (e) => fail(`impossible à lancer : ${e.message}`));
+    station!.on("exit", (code) => fail(`terminé (code ${code})`));
     station!.stdout!.on("data", (d: Buffer) => {
       if (d.toString().includes(String(PORT))) {
         clearTimeout(t);
@@ -56,6 +53,11 @@ test("station simulée : 4 pompiers reçus en WebSocket", async ({ page }) => {
   await expect(page.getByTestId("source-status")).toContainText("Connecté", { timeout: 10_000 });
   await expect(page.locator('[data-testid^="device-row-"]')).toHaveCount(4, { timeout: 15_000 });
   await expect(page.getByTestId("station-link-warning")).toHaveCount(0);
+  // ENF-3 : fréquence mesurée et affichée entre 1 et 2 Hz pour chacun des 4 pompiers.
+  for (const id of ["1", "2", "3", "4"])
+    await expect(page.getByTestId(`device-row-${id}`)).toContainText(/(1,\d|2,[0-2]) Hz/, {
+      timeout: 10_000,
+    });
   await page.waitForTimeout(2_000);
   await capture(page, "suivi-station");
 });

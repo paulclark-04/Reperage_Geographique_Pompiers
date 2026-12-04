@@ -48,4 +48,25 @@ describe.skipIf(!hasNativeWebSocket)("fausse station (station-sim)", () => {
       await station.close();
     }
   }, 15_000);
+
+  it("envoie une trame de vie `[]` quand aucun pompier n'émet (ADR 0009)", async () => {
+    const station = await startFakeStation({
+      scenario: getScenario("couloir-porte-detresse")!,
+      port: 0,
+      host: "127.0.0.1",
+      waitForClient: true,
+      keepaliveMs: 200,
+      // Premier message seulement à t = 0, puis le joueur attend : on coupe juste après.
+      speed: 0.01,
+    });
+    const frames: string[] = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${station.port}`);
+    try {
+      ws.onmessage = (e) => frames.push(String(e.data));
+      await vi.waitFor(() => expect(frames).toContain("[]"), { timeout: 3000 });
+    } finally {
+      ws.close();
+      await station.close();
+    }
+  }, 10_000);
 });

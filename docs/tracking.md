@@ -219,6 +219,9 @@ pnpm station:sim --scenario perte-liaison --noise 0.3 --loss 0.05 --drift 2
 pnpm station:sim --list                            # liste des scénarios
 ```
 
+Comme la vraie station devra le faire (ADR 0009), la fausse station envoie une trame de vie
+`[]` quand elle n'a rien envoyé depuis 10 s (fin de scénario, attente d'un client).
+
 Options : `--port 8080`, `--host 0.0.0.0`, `--scenario <id>`, `--rate <Hz>`, `--noise <m>`,
 `--loss <0..1>`, `--drift <°/min>`, `--seed <n>`, `--speed <×>`, `--loop`, `--wait` (lancer le
 scénario à la connexion du premier client). Au démarrage, le script affiche les URL à saisir sur
