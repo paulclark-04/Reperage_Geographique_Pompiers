@@ -429,3 +429,11 @@ export function mergeDetections(
   const replaced = (e: PlanElement) => e.status === "auto" && (!kinds || kinds.includes(e.kind));
   return { ...level, elements: [...level.elements.filter((e) => !replaced(e)), ...detected] };
 }
+
+/**
+ * Numéro de la prochaine version validée : strictement supérieur à toutes les versions
+ * enregistrées, même si le brouillon vient d'une version restaurée ou d'un « annuler ».
+ */
+export function nextVersionNumber(current: number, existing: readonly number[]): number {
+  return Math.max(current, ...existing) + 1;
+}

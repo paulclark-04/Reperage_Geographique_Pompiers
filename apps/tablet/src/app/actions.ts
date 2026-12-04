@@ -37,6 +37,7 @@ import {
   rescaleElementsBetween,
   STANDARD_DOOR_WIDTH,
   type ToolId,
+  nextVersionNumber,
 } from "../domain/editing";
 import { centerOn, fitView } from "../domain/view";
 import * as store from "../services/db";
@@ -309,8 +310,24 @@ export async function runOcr(levelId: string): Promise<void> {
   if (!image) return;
   ui().setWork(levelId, { ocr: "running" });
   try {
-    const level0 = findLevel(plan().building!, levelId)!;
+    const startedOn = plan().building!;
+    const level0 = findLevel(startedOn, levelId)!;
     const res = await pipeline.runOcr(image, level0.scale.metersPerPixel);
+    const now = plan().building;
+    // Plan fermé ou validé entre-temps : ne pas le modifier en douce.
+    if (
+      !now ||
+      now.id !== startedOn.id ||
+      (now.metadata.status === "validated" &&
+        now.metadata.validatedAt !== startedOn.metadata.validatedAt)
+    ) {
+      ui().setWork(levelId, { ocr: "idle" });
+      if (now?.id === startedOn.id)
+        ui().notify(
+          "Texte lu après la validation : non appliqué (« Relire le texte » en mode Modifier).",
+        );
+      return;
+    }
     plan().commit(
       updateLevel(levelId, (l) => {
         // L'échelle a pu changer pendant l'OCR (étalonnage juste après l'import).
@@ -589,14 +606,24 @@ export function orientToEntrance(w = window.innerWidth, h = window.innerHeight -
 export async function validatePlan(): Promise<void> {
   const current = plan().building;
   if (!current) return;
+  // Lecture du texte en cours : elle modifierait le plan après sa validation.
+  if (Object.values(ui().work).some((w) => w?.ocr === "running"))
+    return ui().notify("Lecture du texte en cours : validez dans quelques secondes.");
   // L'entrée suit sa porte/issue si celle-ci a été déplacée depuis.
   const b = syncReferenceEntrance(current);
   const now = new Date().toISOString();
+  // Numéro strictement croissant, même après une restauration ou un « annuler » : une version
+  // enregistrée n'est jamais écrasée (le journal du suivi s'y réfère).
+  const existing = await store.listVersions(b.id);
+  const version = nextVersionNumber(
+    b.metadata.version,
+    existing.map((v) => v.version),
+  );
   const validated: Building = {
     ...b,
     metadata: {
       ...b.metadata,
-      version: b.metadata.version + 1,
+      version,
       status: "validated",
       validatedAt: now,
       updatedAt: now,

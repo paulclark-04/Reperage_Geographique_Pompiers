@@ -18,10 +18,12 @@ import {
   reduceMessage,
   roomAt,
   toPlanPoint,
+  trackingPlanKey,
   trackingReadiness,
   TRAIL_LENGTH,
   type TrackingContext,
 } from "../src/domain/tracking";
+import { nextVersionNumber } from "../src/domain/editing";
 
 const msg = (p: Partial<PositionMessage> = {}): PositionMessage => ({
   deviceId: "1",
@@ -271,5 +273,75 @@ describe("conditions d'accès au suivi", () => {
       ),
     };
     expect(trackingReadiness(provisional)).toMatchObject({ ok: false });
+  });
+});
+
+describe("relecture de la pile (repère, étages, versions)", () => {
+  it("l'alerte garde son étage sans plan même si le pompier redescend au RDC", async () => {
+    const { createDemoBuilding } = await import("../src/domain/demoBuilding");
+    const b = createDemoBuilding(new Date("2026-12-04T10:00:00Z"));
+    const ready = trackingReadiness(b);
+    if (!ready.ok) throw new Error(ready.reason);
+    const ctx = { building: b, entrance: ready.entrance };
+    const m = (seq: number, floor: number, status: PositionMessage["status"], y: number) =>
+      ({
+        deviceId: "2",
+        seq,
+        x: 0,
+        y,
+        heading: 0,
+        floor,
+        status,
+        battery: 80,
+        receivedAt: seq * 500,
+      }) as PositionMessage;
+    let st = reduceMessage(EMPTY_TRACKING, m(1, 2, "distress", 5), ctx);
+    st = reduceMessage(st, m(2, 2, "normal", 5), ctx);
+    st = reduceMessage(st, m(3, 0, "normal", 2), ctx);
+    const d = st.devices["2"]!;
+    expect(d.floorOffPlan).toBe(false);
+    expect(d.alert).toMatchObject({ floor: 2, floorOffPlan: true, cleared: true });
+    // Fil d'Ariane : les points de l'étage +2 portent leur étage (tronçon séparé, estompé).
+    expect(d.trail.map((t) => t.floor)).toEqual([2, 0]);
+  });
+
+  it("refuse le suivi si deux niveaux ont le même rang d'étage", async () => {
+    const { createDemoBuilding } = await import("../src/domain/demoBuilding");
+    const b = createDemoBuilding(new Date("2026-12-04T10:00:00Z"));
+    const lv = b.levels[0]!;
+    const dup = { ...b, levels: [lv, { ...lv, id: "l2", label: "Mezzanine" }] };
+    const r = trackingReadiness(dup);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/même étage.*renommez/);
+  });
+
+  it("l'empreinte du repère change avec l'échelle et la direction d'entrée, pas avec la version", async () => {
+    const { createDemoBuilding } = await import("../src/domain/demoBuilding");
+    const b = createDemoBuilding(new Date("2026-12-04T10:00:00Z"));
+    const ready = trackingReadiness(b);
+    if (!ready.ok) throw new Error(ready.reason);
+    const k = trackingPlanKey(b, ready.entrance);
+    expect(trackingPlanKey(b, ready.entrance)).toBe(k);
+    expect(trackingPlanKey(b, { ...ready.entrance, heading: 0 })).not.toBe(k);
+    const scaled = {
+      ...b,
+      levels: b.levels.map((l) => ({ ...l, scale: { ...l.scale, metersPerPixel: 0.03 } })),
+    };
+    expect(trackingPlanKey(scaled, ready.entrance)).not.toBe(k);
+    // Retouche sans effet sur le repère (nouvelle version, nom de pièce) : même empreinte.
+    const v2 = { ...b, metadata: { ...b.metadata, version: 2 } };
+    expect(trackingPlanKey(v2, ready.entrance)).toBe(k);
+    // Démo rouverte : mêmes identifiants, même repère.
+    const again = createDemoBuilding(new Date("2026-12-05T10:00:00Z"));
+    const r2 = trackingReadiness(again);
+    if (!r2.ok) throw new Error(r2.reason);
+    expect(trackingPlanKey(again, r2.entrance)).toBe(k);
+  });
+
+  it("numéro de version strictement croissant après une restauration", () => {
+    expect(nextVersionNumber(3, [1, 2, 3])).toBe(4);
+    // Version 1 restaurée alors que 1 à 3 existent : la suivante est 4, pas 2.
+    expect(nextVersionNumber(1, [1, 2, 3])).toBe(4);
+    expect(nextVersionNumber(0, [])).toBe(1);
   });
 });

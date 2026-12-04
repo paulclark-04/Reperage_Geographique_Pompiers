@@ -11,7 +11,7 @@ import {
   deviceRoom,
   floorLabel,
   reduceMessage,
-  trackingReadiness,
+  trackingFrame,
   type AlertKind,
   type TrackingState,
 } from "./tracking";
@@ -84,6 +84,8 @@ export type RetexExport = {
   alerts: RetexAlert[];
   acknowledgements: { at: string; deviceId: string }[];
   messages: PositionMessage[];
+  /** Bilan incomplet : pourquoi les alertes et positions n'ont pas pu être recalculées. */
+  warning: string | null;
 };
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -96,7 +98,7 @@ export function buildRetex(
   now: Date = new Date(),
 ): RetexExport {
   const sorted = [...messages].sort((a, b) => a.receivedAt - b.receivedAt);
-  const ready = trackingReadiness(building);
+  const ready = trackingFrame(building);
   const alerts: RetexAlert[] = [];
   let state: TrackingState = EMPTY_TRACKING;
   const entranceLevelId = ready.ok ? ready.entrance.levelId : "";
@@ -132,7 +134,7 @@ export function buildRetex(
           at: iso(m.receivedAt),
           position: [round(a.position[0], 2), round(a.position[1], 2)],
           room: room ? (room.exact ? room.text : `près de ${room.text}`) : null,
-          floor: floorLabel(building, a.levelId, a.floor, d.floorOffPlan),
+          floor: floorLabel(building, a.levelId, a.floor, a.floorOffPlan),
           acknowledgedAfterS: null,
         };
         alerts.push(alert);
@@ -208,5 +210,8 @@ export function buildRetex(
     alerts,
     acknowledgements: session.acks.map((a) => ({ at: iso(a.at), deviceId: a.deviceId })),
     messages: sorted,
+    warning: ready.ok
+      ? null
+      : `Repère du plan incomplet (${ready.reason}) : alertes et pièces non recalculées, voir messages[].`,
   };
 }

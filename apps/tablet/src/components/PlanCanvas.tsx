@@ -51,6 +51,7 @@ export function PlanCanvas({
   const svgRef = useRef<SVGSVGElement>(null);
   const size = useSize(ref);
   const ui = useUiStore();
+  const entranceLevelId = usePlanStore((s) => s.building?.referenceEntrance?.levelId);
   const { view, mode, tool, draft, selectedId, layers, confidenceFilter, highlightId } = ui;
   const bgUrl = useStoredImageUrl(level.source?.rectifiedImageId);
   const ext = levelExtent(level);
@@ -201,7 +202,14 @@ export function PlanCanvas({
             ))}
           {entrance && <EntranceMarker entrance={entrance} sym={sym} rotDeg={rotDeg} />}
           {mode === "track" && <DrawnPaths sym={sym} />}
-          {mode === "track" && <TrackingLayer levelId={level.id} sym={sym} rotDeg={rotDeg} />}
+          {mode === "track" && (
+            <TrackingLayer
+              levelId={level.id}
+              entranceLevelId={entranceLevelId ?? level.id}
+              sym={sym}
+              rotDeg={rotDeg}
+            />
+          )}
           {draft.length > 0 && (
             <g pointerEvents="none">
               <polyline
