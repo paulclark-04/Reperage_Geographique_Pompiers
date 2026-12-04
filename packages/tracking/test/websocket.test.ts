@@ -52,7 +52,9 @@ class FakeWebSocket implements WebSocketLike {
   }
 }
 
-function setup(opts: { reconnectMs?: number } = {}) {
+function setup(
+  opts: { reconnectMs?: number; idleTimeoutMs?: number; connectTimeoutMs?: number } = {},
+) {
   const messages: PositionMessage[] = [];
   const statuses: SourceStatus[] = [];
   let clock = 1000;
@@ -162,6 +164,53 @@ describe("WebSocketSource (fausse socket)", () => {
     expect(delays).toEqual([2000, 4000, 8000, 10000, 10000]);
     expect(t.statuses.filter((s) => s.state === "error")).toHaveLength(5);
     expect(t.statuses.filter((s) => s.state === "closed")[0]!.detail).toMatch(/code 1006/);
+  });
+
+  it("liaison muette (station redémarrée, socket à demi ouverte) : reconnexion après 15 s", () => {
+    const t = setup({ reconnectMs: 1000 });
+    t.start();
+    const first = FakeWebSocket.last();
+    first.open();
+    vi.advanceTimersByTime(10_000);
+    first.receive(JSON.stringify(msg({ seq: 1 })));
+    // Le message réarme le chien de garde : rien avant 15 s de silence.
+    vi.advanceTimersByTime(14_900);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(100);
+    expect(first.closed).toBe(true);
+    expect(t.statuses.at(-1)).toMatchObject({ state: "error" });
+    expect(t.statuses.at(-1)!.detail).toMatch(/Aucune donnée.*15 s/);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    // Les événements tardifs de l'ancienne socket sont ignorés.
+    first.receive(JSON.stringify(msg({ seq: 2 })));
+    expect(t.messages).toHaveLength(1);
+  });
+
+  it("connexion qui ne s'établit pas : abandon après 5 s puis nouvel essai", () => {
+    const t = setup({ reconnectMs: 2000 });
+    t.start();
+    vi.advanceTimersByTime(4_900);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(100);
+    expect(FakeWebSocket.instances[0]!.closed).toBe(true);
+    expect(t.statuses.at(-1)!.detail).toMatch(/injoignable/);
+    vi.advanceTimersByTime(2000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("chien de garde désactivable (0) et arrêté par stop()", () => {
+    const t = setup({ idleTimeoutMs: 0, connectTimeoutMs: 0 });
+    t.start();
+    vi.advanceTimersByTime(60_000);
+    FakeWebSocket.last().open();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    const u = setup();
+    u.start();
+    u.src.stop();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
   });
 
   it("une connexion réussie remet le délai de reconnexion à sa valeur initiale", () => {

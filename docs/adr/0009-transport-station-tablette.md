@@ -23,7 +23,11 @@ d'Internet, pas de cloud).
 - **`WebSocketSource` ensuite** : la station crée un Wi-Fi local sans Internet et pousse des
   **trames texte JSON** (un `StationMessage` ou un tableau). URL proposée
   `ws://192.168.4.1:8080` (IP par défaut d'un ESP32 en point d'accès). Reconnexion automatique
-  (2 s → 10 s).
+  (2 s → 10 s). Chien de garde : connexion abandonnée si elle ne s'établit pas en 5 s, et
+  liaison ouverte considérée morte après 15 s sans aucune trame (station redémarrée, Wi-Fi
+  décroché : la socket reste « ouverte » côté tablette). **À valider avec l'intégration** : la
+  station doit donc émettre au moins une trame toutes les 15 s, même sans pompier (tableau vide
+  `[]` accepté).
 - Message : **positions cumulées** en mètres dans le repère pompier (pas de dx/dy), cap en
   degrés, étage relatif, statut, batterie ; `receivedAt` ajouté par la tablette. Validation Zod
   à la réception, message invalide ignoré et compté.

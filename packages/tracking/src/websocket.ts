@@ -30,6 +30,16 @@ export interface WebSocketSourceOptions {
   maxReconnectMs?: number;
   /** Horloge de la tablette pour `receivedAt` (ms). Défaut Date.now. */
   now?: () => number;
+  /**
+   * Délai max (ms) pour établir la connexion avant de réessayer. Défaut 5000 ; 0 = aucun.
+   */
+  connectTimeoutMs?: number;
+  /**
+   * Silence max (ms) d'une liaison ouverte avant de la considérer morte et de se reconnecter :
+   * une station redémarrée ou un Wi-Fi décroché laisse la socket « ouverte » côté tablette
+   * (la tablette n'émet rien, aucune erreur ne remonte). Défaut 15000 ; 0 = aucun.
+   */
+  idleTimeoutMs?: number;
 }
 
 function decodeFrame(data: unknown): string | Promise<string> | null {
@@ -52,6 +62,9 @@ export class WebSocketSource implements PositionSource {
   private generation = 0;
   private socket: WebSocketLike | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private readonly connectTimeoutMs: number;
+  private readonly idleTimeoutMs: number;
   private attempt = 0;
   private invalidMessages = 0;
   private pending: Promise<void> | null = null;
@@ -68,6 +81,8 @@ export class WebSocketSource implements PositionSource {
     this.reconnectMs = opts.reconnectMs ?? 2000;
     this.maxReconnectMs = Math.max(opts.maxReconnectMs ?? 10000, this.reconnectMs);
     this.now = opts.now ?? (() => Date.now());
+    this.connectTimeoutMs = opts.connectTimeoutMs ?? 5000;
+    this.idleTimeoutMs = opts.idleTimeoutMs ?? 15000;
   }
 
   /** Nombre de messages rejetés depuis le dernier start(). */
@@ -91,6 +106,7 @@ export class WebSocketSource implements PositionSource {
     this.generation += 1;
     if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
+    this.clearWatchdog();
     this.pending = null;
     this.dropSocket();
     this.emit({ state: "closed", detail: "Arrêté" });
@@ -110,6 +126,24 @@ export class WebSocketSource implements PositionSource {
     } catch {
       // Socket déjà fermée ou jamais ouverte : rien à faire.
     }
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.watchdog = null;
+  }
+
+  /** (Ré)arme le chien de garde : à échéance, la socket est abandonnée et on se reconnecte. */
+  private armWatchdog(gen: number, ms: number, detail: string): void {
+    this.clearWatchdog();
+    if (ms <= 0) return;
+    this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      if (gen !== this.generation || !this.started) return;
+      this.dropSocket();
+      this.emit({ state: "error", detail });
+      this.scheduleReconnect();
+    }, ms);
   }
 
   private connect(): void {
@@ -132,6 +166,11 @@ export class WebSocketSource implements PositionSource {
       return;
     }
     this.socket = ws;
+    this.armWatchdog(
+      gen,
+      this.connectTimeoutMs,
+      `Station injoignable (${this.url}) : délai de connexion dépassé`,
+    );
     try {
       ws.binaryType = "arraybuffer";
     } catch {
@@ -140,10 +179,12 @@ export class WebSocketSource implements PositionSource {
     ws.onopen = () => {
       if (gen !== this.generation) return;
       this.attempt = 0;
+      this.armWatchdog(gen, this.idleTimeoutMs, this.idleDetail());
       this.emit({ state: "open", detail: this.url });
     };
     ws.onmessage = (ev) => {
       if (gen !== this.generation) return;
+      this.armWatchdog(gen, this.idleTimeoutMs, this.idleDetail());
       this.handleFrame(ev.data, gen);
     };
     ws.onerror = () => {
@@ -152,11 +193,16 @@ export class WebSocketSource implements PositionSource {
     };
     ws.onclose = (ev) => {
       if (gen !== this.generation) return;
+      this.clearWatchdog();
       this.socket = null;
       const code = ev?.code !== undefined ? ` (code ${ev.code})` : "";
       this.emit({ state: "closed", detail: `Liaison fermée${code}` });
       this.scheduleReconnect();
     };
+  }
+
+  private idleDetail(): string {
+    return `Aucune donnée de la station depuis ${Math.round(this.idleTimeoutMs / 1000)} s : reconnexion`;
   }
 
   private scheduleReconnect(): void {

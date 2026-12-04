@@ -149,4 +149,8 @@ describe("parseStationPayload", () => {
     const r = parseStationPayload(rest, 0);
     expect(r.errors[0]).toMatch(/deviceId : /);
   });
+
+  it("un tableau vide (trame de vie de la station) n'est pas une erreur", () => {
+    expect(parseStationPayload("[]", 0)).toEqual({ messages: [], errors: [] });
+  });
 });
