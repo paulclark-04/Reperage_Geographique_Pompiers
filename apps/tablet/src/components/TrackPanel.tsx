@@ -2,10 +2,14 @@
  * Panneau du mode Suivi (B3, B4) : source des positions (simulateur ou station), liste des
  * pompiers avec pièce, étage, âge du dernier message, batterie et fréquence mesurée.
  */
+import { useEffect, useState } from "react";
 import type { Building } from "@reperage/plan-schema";
 import { SCENARIOS } from "@reperage/tracking";
 import {
+  askDeleteSession,
   clearDrawnPaths,
+  exportSession,
+  replaySession,
   confirmStop,
   follow,
   nextDrawnPath,
@@ -25,6 +29,8 @@ import {
   measuredRateHz,
   type DeviceTrack,
 } from "../domain/tracking";
+import type { TrackingSessionRow } from "../services/db";
+import { listSessions } from "../services/trackingLog";
 import { useTrackingStore } from "../store/trackingStore";
 
 export function TrackPanel({
@@ -190,6 +196,8 @@ export function TrackPanel({
           />
         ))}
       </section>
+
+      <JournalSection buildingId={building.id} />
     </aside>
   );
 }
@@ -260,5 +268,72 @@ function DeviceRow({
         </span>
       )}
     </button>
+  );
+}
+
+/** Journal des sessions de suivi enregistrées sur l'appareil (PRD B6) : rejouer, exporter. */
+function JournalSection({ buildingId }: { buildingId: string }) {
+  const { journalVersion, running, replaying } = useTrackingStore();
+  const [sessions, setSessions] = useState<TrackingSessionRow[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void listSessions(buildingId).then((rows) => alive && setSessions(rows.slice(0, 8)));
+    return () => {
+      alive = false;
+    };
+  }, [buildingId, journalVersion, running]);
+  return (
+    <section data-testid="journal">
+      <h3>Journal (RETEX)</h3>
+      {sessions.length === 0 && (
+        <p className="muted">Chaque réception est enregistrée sur l'appareil pour être rejouée.</p>
+      )}
+      {sessions.map((s) => {
+        const live = running && !s.endedAt;
+        const duration = s.endedAt ? formatAge(s.endedAt - s.startedAt) : "en cours";
+        return (
+          <div key={s.id} className="journal-row" data-testid="journal-session">
+            <div>
+              <strong>
+                {new Date(s.startedAt).toLocaleTimeString("fr-FR", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </strong>{" "}
+              {s.sourceKind === "station" ? "Station" : "Simulateur"} · {duration} ·{" "}
+              {s.messageCount} msg
+              {replaying === s.id && running ? " · ▶ rejeu" : ""}
+              <span className="muted" style={{ display: "block", fontSize: 13 }}>
+                {s.label}
+              </span>
+            </div>
+            <div className="row">
+              <button
+                className="btn small"
+                onClick={() => void replaySession(s.id)}
+                disabled={running || live}
+              >
+                ▶ Rejouer
+              </button>
+              <button
+                className="btn small"
+                onClick={() => void exportSession(s.id)}
+                disabled={live}
+              >
+                ⬇ Exporter
+              </button>
+              <button
+                className="btn small danger"
+                onClick={() => askDeleteSession(s.id)}
+                disabled={live}
+                aria-label="Supprimer la session"
+              >
+                🗑
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </section>
   );
 }

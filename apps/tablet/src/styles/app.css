@@ -511,6 +511,14 @@ label.check {
 .device-row.alerted {
   border-color: #dc2626;
 }
+.journal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+}
 .link-warning {
   background: #c2410c;
   color: #fff;

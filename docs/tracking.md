@@ -227,3 +227,21 @@ réseau Wi-Fi.
 
 Mesure (poste de dev, `quatre-pompiers --rate 2`, client Node pendant 5 s, 3 s après le
 lancement) : 32 trames reçues, cohérent avec 2 Hz × pompiers déjà partis moins ~5 % de pertes.
+
+## Journal et export RETEX (B6)
+
+Chaque réception (simulateur ou station) est enregistrée sur l'appareil (IndexedDB, tables
+`trackingSessions` et `trackingMessages`, écriture par lots d'une seconde), avec les
+acquittements d'alerte. Le panneau Suivi liste les dernières sessions du plan :
+
+- **Rejouer** : `ReplaySource` rejoue les messages avec leurs intervalles d'origine (vitesse
+  ×1, ×2 ou ×4), par la même chaîne que le direct ;
+- **Exporter** : fichier `retex-<plan>-<date>.json`, format `reperage-retex` v1 :
+  - `building`, `referenceEntrance`, `session` (source, début, fin, durée) ;
+  - `devices[]` : messages, paquets perdus, plus long silence, épisodes de perte de liaison
+    (> 5 s), dernière position (mètres du plan, pièce, étage), batterie ;
+  - `alerts[]` : pompier, type, heure, position, pièce, étage, délai d'acquittement ;
+  - `acknowledgements[]` et `messages[]` (messages bruts, `PositionMessage`).
+
+Le bilan est calculé par `buildRetex` (`apps/tablet/src/domain/retex.ts`) avec la même logique
+que l'affichage. Supprimer un plan supprime aussi son journal.
