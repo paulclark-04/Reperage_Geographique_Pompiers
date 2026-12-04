@@ -227,3 +227,34 @@ réseau Wi-Fi.
 
 Mesure (poste de dev, `quatre-pompiers --rate 2`, client Node pendant 5 s, 3 s après le
 lancement) : 32 trames reçues, cohérent avec 2 Hz × pompiers déjà partis moins ~5 % de pertes.
+
+## Journal et export RETEX (B6)
+
+Chaque réception (simulateur ou station) est enregistrée sur l'appareil (IndexedDB, tables
+`trackingSessions` et `trackingMessages`), avec les acquittements d'alerte. Les messages sont
+écrits par lots d'une seconde, et aussi quand la page est masquée ou fermée.
+
+- Une session restée ouverte après une fermeture brutale est close à son dernier message et
+  marquée « interrompue ».
+- Un acquittement donné après l'arrêt de la réception revient à la dernière session.
+
+Le panneau Suivi liste les sessions du plan :
+
+- **Rejouer** : `ReplaySource` rejoue les messages par la même chaîne que le direct, avec les
+  intervalles d'origine à ×1 (divisés par 2 ou 4 en ×2 / ×4 : une perte de liaison de 6 s peut
+  alors ne plus s'afficher) ;
+- **Exporter** : fichier `retex-<plan>-<date>.json`, format `reperage-retex` v1 :
+  - `building` (version utilisée pour les pièces et version affichée pendant la session),
+    `referenceEntrance`, `session` (source, début, fin, durée, `interrupted`) ;
+  - `devices[]` : messages, paquets perdus, plus long silence, épisodes de perte de liaison
+    (> 5 s, y compris une balise muette jusqu'à la fin : `linkLostAtEnd`), dernière position
+    (mètres du plan, pièce, étage), batterie ;
+  - `alerts[]` : pompier, type, heure, position, pièce, étage, délai d'acquittement (`null`
+    si jamais acquittée) ;
+  - `acknowledgements[]` et `messages[]` (messages bruts, `PositionMessage`).
+
+Le bilan est calculé par `buildRetex` (`apps/tablet/src/domain/retex.ts`) avec la même logique
+que l'affichage. Messages et acquittements sont rejoués dans l'ordre : un acquittement couvre
+les alertes du pompier ouvertes à ce moment-là, jamais les suivantes. Les pièces sont calculées
+sur la version du plan affichée pendant la session, si elle est encore dans l'historique.
+Supprimer un plan supprime aussi son journal.

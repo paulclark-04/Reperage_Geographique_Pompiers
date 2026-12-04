@@ -20,6 +20,10 @@ type TrackingUi = {
   buildingId: string | null;
   /** Réception demandée par l'utilisateur (reste vraie pendant les reconnexions). */
   running: boolean;
+  /** Session du journal en cours de rejeu (null = direct). */
+  replaying: string | null;
+  /** Incrémenté quand le journal change (rechargement de la liste). */
+  journalVersion: number;
   sourceKind: SourceKind;
   sourceStatus: SourceStatus | null;
   /** Horloge d'affichage (ms), rafraîchie 4 fois par seconde pendant le suivi. */
@@ -40,6 +44,8 @@ export const useTrackingStore = create<TrackingUi>((set) => ({
   state: EMPTY_TRACKING,
   buildingId: null,
   running: false,
+  replaying: null,
+  journalVersion: 0,
   sourceKind: "simulator",
   sourceStatus: null,
   now: Date.now(),

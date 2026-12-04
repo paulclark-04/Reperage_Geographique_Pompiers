@@ -9,3 +9,4 @@ export * from "./simulator";
 export * from "./scenarios";
 export * from "./demo-layout";
 export * from "./websocket";
+export * from "./replay";

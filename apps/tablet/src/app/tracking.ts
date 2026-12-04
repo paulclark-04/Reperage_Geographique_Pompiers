@@ -5,6 +5,7 @@
  */
 import { distance, type Point } from "@reperage/plan-schema";
 import {
+  ReplaySource,
   SimulatedSource,
   WebSocketSource,
   getScenario,
@@ -23,6 +24,9 @@ import {
   type TrackingContext,
 } from "../domain/tracking";
 import { createDemoBuilding } from "../domain/demoBuilding";
+import { buildRetex } from "../domain/retex";
+import { downloadBlob, slugify } from "../services/download";
+import * as journal from "../services/trackingLog";
 import { centerOn } from "../domain/view";
 import { setAlarm, unlockAudio } from "../services/alarm";
 import { keepScreenOn } from "../services/wakeLock";
@@ -67,6 +71,7 @@ export function enterTrackMode(): void {
   ctx = { building: b, entrance: ready.entrance };
   // Autre plan que celui de l'affichage en mémoire : on repart de zéro (pas d'alerte fantôme).
   if (trk().buildingId !== b.id) {
+    journal.forgetLast();
     trk().set({
       buildingId: b.id,
       state: EMPTY_TRACKING,
@@ -124,6 +129,7 @@ export function exitTrackMode(): void {
 
 export function onPositionMessage(msg: PositionMessage): void {
   if (!ctx) return;
+  if (recording) journal.record(msg);
   const next = reduceMessage(trk().state, msg, ctx);
   trk().set({ state: next });
   // Alerte : affichage et son immédiats, sans attendre l'horloge.
@@ -131,18 +137,53 @@ export function onPositionMessage(msg: PositionMessage): void {
     setAlarm(true);
 }
 
-function startSource(s: PositionSource): void {
+/** Enregistrement de la session en cours dans le journal (pas pendant un rejeu). */
+let recording = false;
+
+function startSource(
+  s: PositionSource,
+  log?: { sourceKind: "simulator" | "station"; label: string },
+): void {
   stopSource();
   unlockAudio();
   source = s;
-  trk().set({ state: EMPTY_TRACKING, running: true, sourceStatus: null, followId: null });
+  trk().set({
+    state: EMPTY_TRACKING,
+    running: true,
+    sourceStatus: null,
+    followId: null,
+    replaying: log ? null : trk().replaying,
+  });
+  const b = ctx?.building;
+  if (log && b) {
+    recording = true;
+    // Synchrone : les messages émis dès s.start() sont enregistrés.
+    journal.startRecording({
+      buildingId: b.id,
+      buildingName: b.name,
+      buildingVersion: b.metadata.version,
+      ...log,
+    });
+    trk().set({ journalVersion: trk().journalVersion + 1 });
+  } else {
+    journal.forgetLast();
+  }
   s.start(onPositionMessage, (status) => {
     trk().set({ sourceStatus: status });
     // La station se reconnecte d'elle-même : seule la fin d'une simulation ou d'un rejeu
     // termine la réception. Sinon « running » suit la demande de l'utilisateur.
-    if (status.state === "closed" && source === s && s.kind !== "websocket")
+    if (status.state === "closed" && source === s && s.kind !== "websocket") {
       trk().set({ running: false });
+      void endRecording();
+    }
   });
+}
+
+async function endRecording(): Promise<void> {
+  if (!recording) return;
+  recording = false;
+  await journal.stopRecording();
+  trk().set({ journalVersion: trk().journalVersion + 1 });
 }
 
 /**
@@ -206,8 +247,12 @@ export function startSimulator(): void {
   const scenario: ScenarioInput | Scenario | undefined = drawn ?? getScenario(t.scenarioId);
   if (!scenario) return ui().notify("Scénario introuvable.");
   trk().set({ drawing: false, sourceKind: "simulator" });
+  const label = `${scenario.name} (${t.rateHz} Hz, ×${t.speed})`;
   confirmNewSession(() =>
-    startSource(new SimulatedSource(scenario, { rateHz: t.rateHz, speed: t.speed })),
+    startSource(new SimulatedSource(scenario, { rateHz: t.rateHz, speed: t.speed }), {
+      sourceKind: "simulator",
+      label,
+    }),
   );
 }
 
@@ -221,7 +266,7 @@ export function startStation(url: string): void {
     /* stockage indisponible */
   }
   trk().set({ stationUrl: u, sourceKind: "station" });
-  confirmNewSession(() => startSource(new WebSocketSource(u)));
+  confirmNewSession(() => startSource(new WebSocketSource(u), { sourceKind: "station", label: u }));
 }
 
 export function stopSource(): void {
@@ -229,11 +274,14 @@ export function stopSource(): void {
   source = null;
   s?.stop();
   trk().set({ running: false });
+  void endRecording();
 }
 
 /** Acquitte l'alerte d'un pompier (le son s'arrête s'il n'en reste aucune). */
 export function acknowledge(deviceId: string): void {
   const next = acknowledgeAlert(trk().state, deviceId);
+  // En direct (pendant ou après la réception) ; pas pendant un rejeu.
+  if (!trk().replaying) journal.recordAck(deviceId);
   trk().set({ state: next });
   setAlarm(activeAlerts(next).length > 0);
 }
@@ -296,4 +344,61 @@ export async function openDemoBuilding(): Promise<void> {
   await store.saveBuilding(b);
   openBuilding(b);
   enterTrackMode();
+}
+
+// ---------------------------------------------------------------------------
+// Journal : rejouer et exporter (PRD B6, RETEX)
+// ---------------------------------------------------------------------------
+
+/** Rejoue une session enregistrée sur le plan, à la vitesse choisie (×1, ×2, ×4). */
+export async function replaySession(sessionId: string): Promise<void> {
+  const data = await journal.loadSession(sessionId);
+  if (!data || data.messages.length === 0) return ui().notify("Session vide.");
+  const label = `${data.session.label} — ${new Date(data.session.startedAt).toLocaleString("fr-FR")}`;
+  confirmNewSession(() => {
+    trk().set({ replaying: sessionId });
+    startSource(new ReplaySource(data.messages, { speed: trk().speed, label }));
+  });
+}
+
+/** Exporte une session en JSON RETEX (messages + bilan : alertes, pertes de liaison). */
+export async function exportSession(sessionId: string): Promise<void> {
+  const current = usePlanStore.getState().building;
+  const data = await journal.loadSession(sessionId);
+  if (!current || !data) return;
+  // Pièces calculées sur la version du plan affichée pendant la session, si elle existe encore.
+  const wanted = data.session.buildingVersion;
+  const b =
+    current.metadata.version === wanted
+      ? current
+      : ((await store.getVersion(current.id, wanted)) ?? current);
+  const retex = buildRetex(b, data.session, data.messages);
+  const day = new Date(data.session.startedAt).toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  downloadBlob(
+    new Blob([JSON.stringify(retex, null, 1)], { type: "application/json" }),
+    `retex-${slugify(b.name)}-${day}.json`,
+  );
+  ui().notify(
+    `RETEX exporté : ${retex.alerts.length} alerte(s), ${data.messages.length} messages.` +
+      (b.metadata.version !== wanted
+        ? ` Attention : version ${wanted} du plan introuvable, pièces calculées sur la version ${b.metadata.version}.`
+        : ""),
+  );
+}
+
+export function askDeleteSession(sessionId: string): void {
+  ui().set({
+    dialog: {
+      kind: "confirm",
+      title: "Supprimer cette session du journal ?",
+      message:
+        "Ses messages seront définitivement effacés de cet appareil (export RETEX impossible ensuite).",
+      confirmLabel: "Supprimer",
+      danger: true,
+      onConfirm: () =>
+        void journal
+          .deleteSession(sessionId)
+          .then(() => trk().set({ journalVersion: trk().journalVersion + 1 })),
+    },
+  });
 }
