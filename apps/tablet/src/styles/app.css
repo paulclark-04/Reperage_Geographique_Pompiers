@@ -190,6 +190,10 @@ label.check {
   background: var(--accent);
   color: var(--accent-text);
 }
+.mode-badge.track {
+  background: #1d4ed8;
+  color: #fff;
+}
 .mode-badge.consult {
   background: var(--exit);
   color: #fff;
@@ -439,6 +443,114 @@ label.check {
 @keyframes pulse {
   50% {
     opacity: 0.35;
+  }
+}
+/* ---- Suivi en direct ---- */
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.blink {
+  animation: blink 0.8s steps(2, jump-none) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.alert-stack {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+}
+.alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #b91c1c;
+  color: #fff;
+  font-size: 20px;
+  border-bottom: 3px solid #fff;
+}
+.alert-banner.immobile {
+  background: #c2410c;
+}
+.alert-banner strong {
+  font-size: 24px;
+  letter-spacing: 0.02em;
+}
+.alert-icon {
+  font-size: 34px;
+}
+.alert-banner .btn {
+  min-height: 64px;
+  font-size: 20px;
+}
+.alert-ack {
+  background: #fff;
+  color: #7f1d1d;
+  font-weight: 800;
+  min-width: 160px;
+}
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+}
+.device-row.lost {
+  border-style: dashed;
+}
+.device-row.alerted {
+  border-color: #dc2626;
+}
+.link-warning {
+  background: #c2410c;
+  color: #fff;
+  font-weight: 700;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.device-dot {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid #fff;
+  flex: none;
+}
+.lost-text {
+  color: var(--danger);
+}
+.status-chip {
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 14px;
+  color: #fff;
+  background: #6b7280;
+}
+.status-chip.prealarm {
+  background: #b45309;
+}
+.status-chip.distress,
+.status-chip.immobile {
+  background: #b91c1c;
+}
+@media (prefers-reduced-motion: reduce) {
+  .blink {
+    animation-duration: 1.6s;
   }
 }
 @media (max-width: 760px) {

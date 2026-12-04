@@ -1,6 +1,7 @@
 /** Accueil : liste des plans enregistrés sur l'appareil. */
 import { useEffect, useRef, useState } from "react";
 import { importBuildingJson, newBuilding, openBuildingById } from "../app/actions";
+import { openDemoBuilding } from "../app/tracking";
 import { deleteBuilding, listBuildings, type BuildingRow } from "../services/db";
 import { useUiStore } from "../store/uiStore";
 
@@ -47,6 +48,9 @@ export function HomeScreen() {
           </button>
           <button className="btn" onClick={() => fileRef.current?.click()}>
             Ouvrir un fichier .json
+          </button>
+          <button className="btn" onClick={() => void openDemoBuilding()}>
+            📡 Plan de démonstration (suivi)
           </button>
           <input
             ref={fileRef}

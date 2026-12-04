@@ -47,6 +47,9 @@ importers:
       '@reperage/plan-schema':
         specifier: workspace:*
         version: link:../../packages/plan-schema
+      '@reperage/tracking':
+        specifier: workspace:*
+        version: link:../../packages/tracking
       '@tesseract.js-data/eng':
         specifier: 1.0.0
         version: 1.0.0

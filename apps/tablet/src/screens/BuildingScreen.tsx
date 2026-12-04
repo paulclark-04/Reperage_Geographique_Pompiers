@@ -16,12 +16,16 @@ import {
   selectLevel,
   validatePlan,
 } from "../app/actions";
+import { confirmStop, enterTrackMode, exitTrackMode, stopTracking } from "../app/tracking";
+import { unlockAudio } from "../services/alarm";
+import { AlertBanner } from "../components/AlertBanner";
 import { ConsultPanel } from "../components/ConsultPanel";
 import { CornerEditor } from "../components/CornerEditor";
 import { TimingsPanel } from "../components/Dialogs";
 import { EditPanel } from "../components/EditPanel";
 import { useElementSize } from "../components/hooks";
 import { ImportPanel } from "../components/ImportPanel";
+import { TrackPanel } from "../components/TrackPanel";
 import { PlanCanvas } from "../components/PlanCanvas";
 import { ViewControls } from "../components/ViewControls";
 import { usePlanStore } from "../store/planStore";
@@ -39,11 +43,24 @@ export function BuildingScreen() {
   const synced = useMemo(() => syncReferenceEntrance(building).referenceEntrance, [building]);
   const entrance = synced && synced.levelId === level?.id ? synced : undefined;
 
+  // Quitter l'écran arrête la réception des positions et l'alarme.
+  useEffect(() => stopTracking, []);
+
+  // iPadOS suspend l'audio après une veille : chaque toucher en mode Suivi le relance.
+  useEffect(() => {
+    if (ui.mode !== "track") return;
+    const wake = () => unlockAudio();
+    window.addEventListener("pointerdown", wake);
+    return () => window.removeEventListener("pointerdown", wake);
+  }, [ui.mode]);
+
   // Raccourcis clavier (démo sur ordinateur).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === "INPUT") return;
       const st = useUiStore.getState();
+      // En suivi, le plan est figé : pas d'annulation qui changerait le repère sous les pastilles.
+      if (st.mode === "track") return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) usePlanStore.getState().redo();
@@ -59,7 +76,7 @@ export function BuildingScreen() {
 
   const stage = !level ? null : work?.stage === "corners" ? (
     <CornerEditor levelId={level.id} work={work} hasPlan={Boolean(level.source)} />
-  ) : !level.source ? (
+  ) : !level.source && level.elements.length === 0 ? (
     <ImportPanel levelLabel={level.label} />
   ) : (
     <div className="body">
@@ -78,6 +95,8 @@ export function BuildingScreen() {
       </div>
       {ui.mode === "edit" ? (
         <EditPanel level={level} stageSize={stageSize} />
+      ) : ui.mode === "track" ? (
+        <TrackPanel building={building} stageSize={stageSize} />
       ) : (
         <ConsultPanel building={building} stageSize={stageSize} />
       )}
@@ -87,7 +106,11 @@ export function BuildingScreen() {
   return (
     <div className="screen">
       <header className="topbar">
-        <button className="btn" onClick={closeBuilding} aria-label="Retour à la liste des plans">
+        <button
+          className="btn"
+          onClick={() => confirmStop("Quitter le plan ?", "Quitter", closeBuilding)}
+          aria-label="Retour à la liste des plans"
+        >
           <span className="icon">‹</span>
         </button>
         <div
@@ -111,9 +134,18 @@ export function BuildingScreen() {
           </div>
         </div>
         <span className={`mode-badge ${ui.mode}`}>
-          {ui.mode === "edit" ? "Modifier" : "Consultation"}
+          {ui.mode === "edit" ? "Modifier" : ui.mode === "track" ? "Suivi" : "Consultation"}
         </span>
-        {ui.mode === "edit" ? (
+        {ui.mode === "consult" && (
+          <button className="btn primary" onClick={enterTrackMode}>
+            📡 Suivi
+          </button>
+        )}
+        {ui.mode === "track" ? (
+          <button className="btn" onClick={exitTrackMode}>
+            ✕ Quitter le suivi
+          </button>
+        ) : ui.mode === "edit" ? (
           <button
             className="btn primary"
             onClick={() => void validatePlan()}
@@ -143,7 +175,11 @@ export function BuildingScreen() {
               style={{ position: "absolute", right: 0, top: 64, zIndex: 40, minWidth: 280 }}
               onClick={() => setShowMenu(false)}
             >
-              <button className="btn" onClick={() => ui.set({ dialog: { kind: "versions" } })}>
+              <button
+                className="btn"
+                onClick={() => ui.set({ dialog: { kind: "versions" } })}
+                disabled={ui.mode === "track"}
+              >
                 Historique des versions
               </button>
               <button className="btn" onClick={exportJson}>
@@ -257,6 +293,7 @@ export function BuildingScreen() {
         )}
       </nav>
 
+      {ui.mode === "track" && <AlertBanner building={building} stageSize={stageSize} />}
       {stage}
       {showTimings && <TimingsPanel timings={ui.timings} onClose={() => setShowTimings(false)} />}
     </div>
