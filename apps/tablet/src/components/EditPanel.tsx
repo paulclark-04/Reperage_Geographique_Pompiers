@@ -9,6 +9,7 @@ import {
 import {
   applyDoorScaleFromDetections,
   cancelDraft,
+  rotateEntranceHeading,
   confirmAll,
   confirmSelected,
   deleteSelected,
@@ -50,6 +51,13 @@ export function EditPanel({
   stageSize: { width: number; height: number };
 }) {
   const ui = useUiStore();
+  const entrance = usePlanStore((s) =>
+    s.building?.referenceEntrance?.levelId === level.id ? s.building.referenceEntrance : undefined,
+  );
+  const headingDeg =
+    entrance?.heading === undefined
+      ? null
+      : ((Math.round((entrance.heading * 180) / Math.PI) % 360) + 360) % 360;
   const { past, future, undo, redo } = usePlanStore();
   const selected = level.elements.find((e) => e.id === ui.selectedId);
   const queue = reviewQueue(level.elements);
@@ -181,6 +189,39 @@ export function EditPanel({
         >
           🚒 Désigner l'entrée des secours
         </button>
+        {entrance && (
+          <div data-testid="entrance-heading">
+            <p className="muted">
+              Direction d'entrée (flèche orange) :{" "}
+              {headingDeg === null ? "non définie" : `${headingDeg}° (0° = droite du plan)`}
+            </p>
+            <div className="grid2">
+              <button
+                className="btn small"
+                onClick={() => rotateEntranceHeading(-Math.PI / 12)}
+                aria-label="Tourner la direction d'entrée de 15° à gauche"
+              >
+                ⟲ 15°
+              </button>
+              <button
+                className="btn small"
+                onClick={() => rotateEntranceHeading(Math.PI / 12)}
+                aria-label="Tourner la direction d'entrée de 15° à droite"
+              >
+                ⟳ 15°
+              </button>
+              <button className="btn small" onClick={() => rotateEntranceHeading(Math.PI)}>
+                ↻ Demi-tour
+              </button>
+              <button
+                className={`btn small ${ui.tool === "entranceHeading" ? "active" : ""}`}
+                onClick={() => ui.setTool("entranceHeading")}
+              >
+                ➚ Pointer
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {selected && (

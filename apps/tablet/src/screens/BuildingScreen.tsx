@@ -1,6 +1,6 @@
 /** Écran d'un bâtiment : niveaux, import, coins, édition ou consultation. */
-import { useEffect, useState } from "react";
-import { levelsTopDown } from "@reperage/plan-schema";
+import { useEffect, useMemo, useState } from "react";
+import { levelsTopDown, syncReferenceEntrance } from "@reperage/plan-schema";
 import {
   addLevel,
   closeBuilding,
@@ -9,6 +9,7 @@ import {
   exportAnnotation,
   exportGeoJson,
   exportJson,
+  exportRectifiedImage,
   exportSvg,
   renameBuilding,
   renameLevel,
@@ -34,10 +35,9 @@ export function BuildingScreen() {
   const [showMenu, setShowMenu] = useState(false);
   const level = building.levels.find((l) => l.id === ui.levelId) ?? building.levels[0];
   const work = level ? ui.work[level.id] : undefined;
-  const entrance =
-    building.referenceEntrance && building.referenceEntrance.levelId === level?.id
-      ? building.referenceEntrance.position
-      : undefined;
+  // Position recalée sur la porte désignée si elle a été déplacée pendant l'édition.
+  const synced = useMemo(() => syncReferenceEntrance(building).referenceEntrance, [building]);
+  const entrance = synced && synced.levelId === level?.id ? synced : undefined;
 
   // Raccourcis clavier (démo sur ordinateur).
   useEffect(() => {
@@ -148,6 +148,13 @@ export function BuildingScreen() {
               </button>
               <button className="btn" onClick={exportJson}>
                 Exporter JSON (format natif)
+              </button>
+              <button
+                className="btn"
+                onClick={() => void exportRectifiedImage()}
+                disabled={!level?.source?.rectifiedImageId}
+              >
+                Exporter l'image redressée
               </button>
               <button className="btn" onClick={exportSvg} disabled={!level}>
                 Exporter SVG (niveau)
