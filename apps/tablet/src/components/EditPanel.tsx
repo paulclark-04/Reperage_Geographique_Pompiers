@@ -54,6 +54,10 @@ export function EditPanel({
   const entrance = usePlanStore((s) =>
     s.building?.referenceEntrance?.levelId === level.id ? s.building.referenceEntrance : undefined,
   );
+  const headingDeg =
+    entrance?.heading === undefined
+      ? null
+      : ((Math.round((entrance.heading * 180) / Math.PI) % 360) + 360) % 360;
   const { past, future, undo, redo } = usePlanStore();
   const selected = level.elements.find((e) => e.id === ui.selectedId);
   const queue = reviewQueue(level.elements);
@@ -189,9 +193,7 @@ export function EditPanel({
           <div data-testid="entrance-heading">
             <p className="muted">
               Direction d'entrée (flèche orange) :{" "}
-              {entrance.heading === undefined
-                ? "non définie"
-                : `${Math.round(((entrance.heading * 180) / Math.PI + 360) % 360)}° (0° = droite du plan)`}
+              {headingDeg === null ? "non définie" : `${headingDeg}° (0° = droite du plan)`}
             </p>
             <div className="grid2">
               <button

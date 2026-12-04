@@ -539,8 +539,8 @@ function setEntranceAt(level: Level, p: Point): void {
       heading: defaultEntranceHeading(level, position, target ?? undefined),
     },
   }));
-  ui().set({ draft: [], tool: "select" });
-  orientToEntrance();
+  // Recadrage par le canevas (sa taille réelle) : direction d'entrée vers le haut.
+  ui().set({ draft: [], tool: "select", fitRequest: ui().fitRequest + 1 });
   ui().notify(
     "Entrée enregistrée, flèche vers l'intérieur : vérifiez la direction d'entrée (orange).",
   );
@@ -552,22 +552,23 @@ export function rotateEntranceHeading(delta: number): void {
   if (!e) return;
   const level = plan().building && findLevel(plan().building!, e.levelId);
   const current = e.heading ?? (level ? defaultEntranceHeading(level, e.position) : 0);
+  // La vue ne bouge pas : c'est la flèche qui tourne (⌂ ré-oriente la vue ensuite).
   plan().commit((b) => ({
     ...b,
     referenceEntrance: { ...e, heading: normalizeAngle(current + delta) },
   }));
-  orientToEntrance();
 }
 
 /** Direction d'entrée = de l'entrée vers le point touché. */
 function pointEntranceHeading(p: Point): void {
-  const e = plan().building?.referenceEntrance;
+  const b0 = plan().building;
+  // Position à jour si la porte désignée a été déplacée.
+  const e = b0 && syncReferenceEntrance(b0).referenceEntrance;
   ui().set({ draft: [], tool: "select" });
   if (!e) return ui().notify("Désignez d'abord l'entrée des secours.");
   if (Math.hypot(p[0] - e.position[0], p[1] - e.position[1]) < 1e-6) return;
   const heading = Math.atan2(p[1] - e.position[1], p[0] - e.position[0]);
   plan().commit((b) => ({ ...b, referenceEntrance: { ...e, heading } }));
-  orientToEntrance();
 }
 
 /** Oriente la vue avec la direction d'entrée vers le haut (entrée en bas de l'écran). */
@@ -625,8 +626,9 @@ export async function restoreVersion(data: Building): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export function exportJson(): void {
-  const b = plan().building;
-  if (!b) return;
+  const current = plan().building;
+  if (!current) return;
+  const b = syncReferenceEntrance(current);
   downloadBlob(
     new Blob([JSON.stringify(b, null, 2)], { type: "application/json" }),
     `${slugify(b.name)}.plan.json`,
