@@ -30,7 +30,7 @@ import {
   type DeviceTrack,
 } from "../domain/tracking";
 import type { TrackingSessionRow } from "../services/db";
-import { listSessions } from "../services/trackingLog";
+import { activeSessionId, listSessions } from "../services/trackingLog";
 import { useTrackingStore } from "../store/trackingStore";
 
 export function TrackPanel({
@@ -277,7 +277,7 @@ function JournalSection({ buildingId }: { buildingId: string }) {
   const [sessions, setSessions] = useState<TrackingSessionRow[]>([]);
   useEffect(() => {
     let alive = true;
-    void listSessions(buildingId).then((rows) => alive && setSessions(rows.slice(0, 8)));
+    void listSessions(buildingId).then((rows) => alive && setSessions(rows));
     return () => {
       alive = false;
     };
@@ -289,7 +289,7 @@ function JournalSection({ buildingId }: { buildingId: string }) {
         <p className="muted">Chaque réception est enregistrée sur l'appareil pour être rejouée.</p>
       )}
       {sessions.map((s) => {
-        const live = running && !s.endedAt;
+        const live = s.id === activeSessionId();
         const duration = s.endedAt ? formatAge(s.endedAt - s.startedAt) : "en cours";
         return (
           <div key={s.id} className="journal-row" data-testid="journal-session">
@@ -302,6 +302,7 @@ function JournalSection({ buildingId }: { buildingId: string }) {
               </strong>{" "}
               {s.sourceKind === "station" ? "Station" : "Simulateur"} · {duration} ·{" "}
               {s.messageCount} msg
+              {s.interrupted ? " · interrompue" : ""}
               {replaying === s.id && running ? " · ▶ rejeu" : ""}
               <span className="muted" style={{ display: "block", fontSize: 13 }}>
                 {s.label}

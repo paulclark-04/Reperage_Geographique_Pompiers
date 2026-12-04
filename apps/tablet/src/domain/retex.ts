@@ -7,6 +7,7 @@ import type { PositionMessage } from "@reperage/tracking";
 import {
   EMPTY_TRACKING,
   LINK_LOST_MS,
+  acknowledgeAlert,
   deviceRoom,
   floorLabel,
   reduceMessage,
@@ -24,6 +25,10 @@ export type RetexSessionMeta = {
   label: string;
   startedAt: number;
   endedAt?: number;
+  /** Session close à la reprise de l'application (fermeture ou plantage pendant la réception). */
+  interrupted?: boolean;
+  /** Version du plan affichée pendant la session. */
+  buildingVersion?: number;
   acks: { at: number; deviceId: string }[];
 };
 
@@ -35,7 +40,7 @@ export type RetexAlert = {
   position: Point;
   room: string | null;
   floor: string;
-  /** Premier acquittement après le déclenchement, s'il y en a eu un. */
+  /** Délai entre le déclenchement et l'acquittement qui l'a couverte (null = jamais acquittée). */
   acknowledgedAfterS: number | null;
 };
 
@@ -48,8 +53,10 @@ export type RetexDevice = {
   lastAt: string;
   /** Plus long silence entre deux messages (s). */
   maxSilenceS: number;
-  /** Silences de plus de 5 s (perte de liaison affichée). */
+  /** Silences de plus de 5 s (perte de liaison affichée), y compris un silence final. */
   linkLossEpisodes: number;
+  /** Balise muette depuis plus de 5 s à la fin de la session. */
+  linkLostAtEnd: boolean;
   lastPosition: { position: Point; room: string | null; floor: string };
   battery: { first: number; last: number };
 };
@@ -58,7 +65,11 @@ export type RetexExport = {
   format: typeof RETEX_FORMAT;
   formatVersion: number;
   exportedAt: string;
-  building: { id: string; name: string; version: number };
+  /**
+   * Plan utilisé pour les pièces : `version` = version du calcul, `sessionVersion` = version
+   * affichée pendant la session (différentes si cette version n'a pas été retrouvée).
+   */
+  building: { id: string; name: string; version: number; sessionVersion: number | null };
   referenceEntrance: Building["referenceEntrance"];
   session: {
     id: string;
@@ -67,6 +78,7 @@ export type RetexExport = {
     startedAt: string;
     endedAt: string | null;
     durationS: number | null;
+    interrupted: boolean;
   };
   devices: RetexDevice[];
   alerts: RetexAlert[];
@@ -91,26 +103,45 @@ export function buildRetex(
 
   if (ready.ok) {
     const ctx = { building, entrance: ready.entrance };
+    // Messages et acquittements rejoués dans l'ordre chronologique, comme en direct : un
+    // acquittement ne couvre que les alertes ouvertes à ce moment-là.
+    const acks = [...session.acks].sort((a, b) => a.at - b.at);
+    const open = new Map<string, { alert: RetexAlert; atMs: number }[]>();
+    let k = 0;
+    const applyAcksUntil = (t: number) => {
+      for (; k < acks.length && acks[k]!.at <= t; k++) {
+        const ack = acks[k]!;
+        state = acknowledgeAlert(state, ack.deviceId);
+        for (const o of open.get(ack.deviceId) ?? [])
+          o.alert.acknowledgedAfterS = round(Math.max(0, ack.at - o.atMs) / 1000);
+        open.delete(ack.deviceId);
+      }
+    };
     for (const m of sorted) {
+      applyAcksUntil(m.receivedAt - 1);
       const before = state.devices[m.deviceId]?.alert;
       state = reduceMessage(state, m, ctx);
       const d = state.devices[m.deviceId]!;
       const a = d.alert;
       // Nouvelle alerte, ou aggravation (immobile → détresse) dans le même épisode.
-      if (a && (a.since !== before?.since || a.kind !== before?.kind)) {
+      if (a && !a.acknowledged && (a.since !== before?.since || a.kind !== before?.kind)) {
         const room = deviceRoom(building, d, entranceLevelId);
-        const ack = session.acks.find((k) => k.deviceId === m.deviceId && k.at >= a.since);
-        alerts.push({
+        const alert: RetexAlert = {
           deviceId: m.deviceId,
           kind: a.kind,
           at: iso(m.receivedAt),
           position: [round(a.position[0], 2), round(a.position[1], 2)],
           room: room ? (room.exact ? room.text : `près de ${room.text}`) : null,
           floor: floorLabel(building, a.levelId, a.floor, d.floorOffPlan),
-          acknowledgedAfterS: ack ? round((ack.at - a.since) / 1000) : null,
-        });
+          acknowledgedAfterS: null,
+        };
+        alerts.push(alert);
+        // Le bandeau du pompier reste affiché jusqu'à l'acquittement : celui-ci couvre toutes
+        // les alertes ouvertes depuis le précédent acquittement.
+        open.set(m.deviceId, [...(open.get(m.deviceId) ?? []), { alert, atMs: m.receivedAt }]);
       }
     }
+    applyAcksUntil(Infinity);
   }
 
   const byDevice = new Map<string, PositionMessage[]>();
@@ -125,6 +156,11 @@ export function buildRetex(
     }
     const first = ms[0]!;
     const last = ms[ms.length - 1]!;
+    // Silence final : balise muette jusqu'à la fin de la session.
+    const finalGap = session.endedAt ? session.endedAt - last.receivedAt : 0;
+    const linkLostAtEnd = finalGap > LINK_LOST_MS;
+    maxGap = Math.max(maxGap, finalGap);
+    if (linkLostAtEnd) episodes += 1;
     const track = state.devices[deviceId];
     const room = track ? deviceRoom(building, track, entranceLevelId) : null;
     return {
@@ -136,6 +172,7 @@ export function buildRetex(
       lastAt: iso(last.receivedAt),
       maxSilenceS: round(maxGap / 1000),
       linkLossEpisodes: episodes,
+      linkLostAtEnd,
       lastPosition: {
         position: track ? [round(track.pose.m[0], 2), round(track.pose.m[1], 2)] : [0, 0],
         room: room ? (room.exact ? room.text : `près de ${room.text}`) : null,
@@ -151,7 +188,12 @@ export function buildRetex(
     format: RETEX_FORMAT,
     formatVersion: RETEX_FORMAT_VERSION,
     exportedAt: now.toISOString(),
-    building: { id: building.id, name: building.name, version: building.metadata.version },
+    building: {
+      id: building.id,
+      name: building.name,
+      version: building.metadata.version,
+      sessionVersion: session.buildingVersion ?? null,
+    },
     referenceEntrance: building.referenceEntrance,
     session: {
       id: session.id,
@@ -160,6 +202,7 @@ export function buildRetex(
       startedAt: iso(session.startedAt),
       endedAt: session.endedAt ? iso(session.endedAt) : null,
       durationS: session.endedAt ? round((session.endedAt - session.startedAt) / 1000) : null,
+      interrupted: session.interrupted ?? false,
     },
     devices,
     alerts,

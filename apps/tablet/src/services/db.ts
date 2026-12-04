@@ -28,6 +28,8 @@ export type TrackingSessionRow = {
   /** ms (horloge de la tablette). */
   startedAt: number;
   endedAt?: number;
+  /** Close à la reprise : l'application a été fermée pendant la réception. */
+  interrupted?: boolean;
   messageCount: number;
   /** Acquittements d'alerte par le chef d'agrès. */
   acks: { at: number; deviceId: string }[];
@@ -127,6 +129,10 @@ export async function addVersion(b: Building): Promise<void> {
     createdAt: b.metadata.validatedAt ?? new Date().toISOString(),
     data: b,
   });
+}
+
+export async function getVersion(buildingId: string, version: number): Promise<Building | null> {
+  return (await db.versions.get(`${buildingId}@${version}`))?.data ?? null;
 }
 
 export async function listVersions(buildingId: string): Promise<VersionRow[]> {

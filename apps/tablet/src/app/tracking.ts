@@ -71,6 +71,7 @@ export function enterTrackMode(): void {
   ctx = { building: b, entrance: ready.entrance };
   // Autre plan que celui de l'affichage en mémoire : on repart de zéro (pas d'alerte fantôme).
   if (trk().buildingId !== b.id) {
+    journal.forgetLast();
     trk().set({
       buildingId: b.id,
       state: EMPTY_TRACKING,
@@ -156,14 +157,16 @@ function startSource(
   const b = ctx?.building;
   if (log && b) {
     recording = true;
-    void journal
-      .startRecording({
-        buildingId: b.id,
-        buildingName: b.name,
-        buildingVersion: b.metadata.version,
-        ...log,
-      })
-      .then(() => trk().set({ journalVersion: trk().journalVersion + 1 }));
+    // Synchrone : les messages émis dès s.start() sont enregistrés.
+    journal.startRecording({
+      buildingId: b.id,
+      buildingName: b.name,
+      buildingVersion: b.metadata.version,
+      ...log,
+    });
+    trk().set({ journalVersion: trk().journalVersion + 1 });
+  } else {
+    journal.forgetLast();
   }
   s.start(onPositionMessage, (status) => {
     trk().set({ sourceStatus: status });
@@ -277,7 +280,8 @@ export function stopSource(): void {
 /** Acquitte l'alerte d'un pompier (le son s'arrête s'il n'en reste aucune). */
 export function acknowledge(deviceId: string): void {
   const next = acknowledgeAlert(trk().state, deviceId);
-  if (recording) journal.recordAck(deviceId);
+  // En direct (pendant ou après la réception) ; pas pendant un rejeu.
+  if (!trk().replaying) journal.recordAck(deviceId);
   trk().set({ state: next });
   setAlarm(activeAlerts(next).length > 0);
 }
@@ -359,9 +363,15 @@ export async function replaySession(sessionId: string): Promise<void> {
 
 /** Exporte une session en JSON RETEX (messages + bilan : alertes, pertes de liaison). */
 export async function exportSession(sessionId: string): Promise<void> {
-  const b = usePlanStore.getState().building;
+  const current = usePlanStore.getState().building;
   const data = await journal.loadSession(sessionId);
-  if (!b || !data) return;
+  if (!current || !data) return;
+  // Pièces calculées sur la version du plan affichée pendant la session, si elle existe encore.
+  const wanted = data.session.buildingVersion;
+  const b =
+    current.metadata.version === wanted
+      ? current
+      : ((await store.getVersion(current.id, wanted)) ?? current);
   const retex = buildRetex(b, data.session, data.messages);
   const day = new Date(data.session.startedAt).toISOString().slice(0, 16).replace(/[:T]/g, "-");
   downloadBlob(
@@ -369,7 +379,10 @@ export async function exportSession(sessionId: string): Promise<void> {
     `retex-${slugify(b.name)}-${day}.json`,
   );
   ui().notify(
-    `RETEX exporté : ${retex.alerts.length} alerte(s), ${data.messages.length} messages.`,
+    `RETEX exporté : ${retex.alerts.length} alerte(s), ${data.messages.length} messages.` +
+      (b.metadata.version !== wanted
+        ? ` Attention : version ${wanted} du plan introuvable, pièces calculées sur la version ${b.metadata.version}.`
+        : ""),
   );
 }
 
