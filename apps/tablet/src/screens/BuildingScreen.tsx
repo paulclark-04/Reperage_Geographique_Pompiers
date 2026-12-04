@@ -9,6 +9,7 @@ import {
   exportAnnotation,
   exportGeoJson,
   exportJson,
+  exportRectifiedImage,
   exportSvg,
   renameBuilding,
   renameLevel,
@@ -36,7 +37,7 @@ export function BuildingScreen() {
   const work = level ? ui.work[level.id] : undefined;
   const entrance =
     building.referenceEntrance && building.referenceEntrance.levelId === level?.id
-      ? building.referenceEntrance.position
+      ? building.referenceEntrance
       : undefined;
 
   // Raccourcis clavier (démo sur ordinateur).
@@ -148,6 +149,13 @@ export function BuildingScreen() {
               </button>
               <button className="btn" onClick={exportJson}>
                 Exporter JSON (format natif)
+              </button>
+              <button
+                className="btn"
+                onClick={() => void exportRectifiedImage()}
+                disabled={!level?.source?.rectifiedImageId}
+              >
+                Exporter l'image redressée
               </button>
               <button className="btn" onClick={exportSvg} disabled={!level}>
                 Exporter SVG (niveau)

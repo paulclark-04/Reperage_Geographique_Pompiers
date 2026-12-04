@@ -33,7 +33,8 @@ export type ToolId =
   | "youAreHere"
   | "calibrate"
   | "doorScale"
-  | "entrance";
+  | "entrance"
+  | "entranceHeading";
 
 /** Nombre de points nécessaires (null = polyligne/polygone libre, terminée par l'utilisateur). */
 export const TOOL_POINTS: Record<ToolId, number | null> = {
@@ -51,6 +52,7 @@ export const TOOL_POINTS: Record<ToolId, number | null> = {
   calibrate: 2,
   doorScale: 2,
   entrance: 1,
+  entranceHeading: 1,
 };
 
 /** Minimum de points pour terminer un tracé libre. */
@@ -76,6 +78,7 @@ export const TOOL_LABELS_FR: Record<ToolId, string> = {
   calibrate: "Étalonner l'échelle",
   doorScale: "Échelle par porte",
   entrance: "Entrée de référence",
+  entranceHeading: "Direction d'entrée",
 };
 
 export const TOOL_HINTS_FR: Record<ToolId, string> = {
@@ -93,6 +96,7 @@ export const TOOL_HINTS_FR: Record<ToolId, string> = {
   calibrate: "Touchez deux points dont vous connaissez la distance réelle.",
   doorScale: "Touchez les deux montants d'une porte (porte standard : 90 cm).",
   entrance: "Touchez la porte ou l'issue par laquelle arrivent les secours.",
+  entranceHeading: "Touchez un point à l'intérieur, dans la direction où le pompier entre.",
 };
 
 export type ToolOptions = {

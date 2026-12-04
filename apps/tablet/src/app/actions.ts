@@ -12,13 +12,16 @@ import {
   buildingToGeoJSON,
   createBuilding,
   createLevel,
+  defaultEntranceHeading,
   elementAnchor,
+  entranceViewRotation,
   findLevel,
   guessLevelOrder,
   levelExtent,
   levelToSvg,
+  normalizeAngle,
   parseBuildingJson,
-  rotationForEntrance,
+  syncReferenceEntrance,
   type Building,
   type Level,
   type PlanElement,
@@ -362,6 +365,10 @@ export function toolPoint(p: Point): void {
     setEntranceAt(level, p);
     return;
   }
+  if (tool === "entranceHeading") {
+    pointEntranceHeading(p);
+    return;
+  }
   if (tool === "label") {
     ui().set({
       dialog: {
@@ -522,27 +529,55 @@ function setEntranceAt(level: Level, p: Point): void {
   const ext = levelExtent(level);
   const tol = Math.max(ext.maxX - ext.minX, ext.maxY - ext.minY) * 0.04;
   const target = nearest && nearest.d < tol ? nearest.e : null;
+  const position = target ? elementAnchor(target) : p;
   plan().commit((b) => ({
     ...b,
     referenceEntrance: {
       levelId: level.id,
       ...(target ? { elementId: target.id } : {}),
-      position: target ? elementAnchor(target) : p,
+      position,
+      heading: defaultEntranceHeading(level, position, target ?? undefined),
     },
   }));
   ui().set({ draft: [], tool: "select" });
   orientToEntrance();
-  ui().notify("Entrée de référence enregistrée : le plan est orienté avec l'entrée en bas.");
+  ui().notify(
+    "Entrée enregistrée, flèche vers l'intérieur : vérifiez la direction d'entrée (orange).",
+  );
 }
 
-/** Oriente la vue avec l'entrée de référence en bas de l'écran. */
+/** Tourne la direction d'entrée de `delta` radians (boutons ⟲ / ⟳ / demi-tour). */
+export function rotateEntranceHeading(delta: number): void {
+  const e = plan().building?.referenceEntrance;
+  if (!e) return;
+  const level = plan().building && findLevel(plan().building!, e.levelId);
+  const current = e.heading ?? (level ? defaultEntranceHeading(level, e.position) : 0);
+  plan().commit((b) => ({
+    ...b,
+    referenceEntrance: { ...e, heading: normalizeAngle(current + delta) },
+  }));
+  orientToEntrance();
+}
+
+/** Direction d'entrée = de l'entrée vers le point touché. */
+function pointEntranceHeading(p: Point): void {
+  const e = plan().building?.referenceEntrance;
+  ui().set({ draft: [], tool: "select" });
+  if (!e) return ui().notify("Désignez d'abord l'entrée des secours.");
+  if (Math.hypot(p[0] - e.position[0], p[1] - e.position[1]) < 1e-6) return;
+  const heading = Math.atan2(p[1] - e.position[1], p[0] - e.position[0]);
+  plan().commit((b) => ({ ...b, referenceEntrance: { ...e, heading } }));
+  orientToEntrance();
+}
+
+/** Oriente la vue avec la direction d'entrée vers le haut (entrée en bas de l'écran). */
 export function orientToEntrance(w = window.innerWidth, h = window.innerHeight - 160): void {
   const b = plan().building;
   const level = currentLevel();
   if (!b || !level) return;
   const entrance = b.referenceEntrance;
   const rotation =
-    entrance && entrance.levelId === level.id ? rotationForEntrance(level, entrance.position) : 0;
+    entrance && entrance.levelId === level.id ? entranceViewRotation(level, entrance) : 0;
   ui().set({ view: fitView(levelExtent(level), w, h, rotation) });
 }
 
@@ -551,8 +586,10 @@ export function orientToEntrance(w = window.innerWidth, h = window.innerHeight -
 // ---------------------------------------------------------------------------
 
 export async function validatePlan(): Promise<void> {
-  const b = plan().building;
-  if (!b) return;
+  const current = plan().building;
+  if (!current) return;
+  // L'entrée suit sa porte/issue si celle-ci a été déplacée depuis.
+  const b = syncReferenceEntrance(current);
   const now = new Date().toISOString();
   const validated: Building = {
     ...b,
@@ -615,6 +652,18 @@ export function exportAnnotation(): void {
     new Blob([JSON.stringify(single, null, 2)], { type: "application/json" }),
     `${stem}.json`,
   );
+}
+
+/** Image redressée du niveau (celle que décrivent les coordonnées en pixels du JSON). */
+export async function exportRectifiedImage(): Promise<void> {
+  const b = plan().building;
+  const level = currentLevel();
+  const id = level?.source?.rectifiedImageId;
+  if (!b || !level || !id) return;
+  const blob = await store.getImage(id);
+  if (!blob) return ui().notify("Image redressée introuvable sur cet appareil.");
+  const ext = blob.type === "image/png" ? "png" : "jpg";
+  downloadBlob(blob, `${slugify(b.name)}-${slugify(level.label)}-redresse.${ext}`);
 }
 
 export function exportSvg(): void {
