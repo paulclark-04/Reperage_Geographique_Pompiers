@@ -408,6 +408,7 @@ export async function exportSession(sessionId: string): Promise<void> {
   );
   ui().notify(
     `RETEX exporté : ${retex.alerts.length} alerte(s), ${data.messages.length} messages.` +
+      (retex.warning ? ` Attention : ${retex.warning}` : "") +
       (b.metadata.version !== wanted
         ? ` Attention : version ${wanted} du plan introuvable, pièces calculées sur la version ${b.metadata.version}.`
         : ""),

@@ -312,10 +312,10 @@ describe("relecture de la pile (repère, étages, versions)", () => {
     const dup = { ...b, levels: [lv, { ...lv, id: "l2", label: "Mezzanine" }] };
     const r = trackingReadiness(dup);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toMatch(/même rang/);
+    if (!r.ok) expect(r.reason).toMatch(/même étage.*renommez/);
   });
 
-  it("l'empreinte du repère change avec l'échelle, la direction d'entrée et la version", async () => {
+  it("l'empreinte du repère change avec l'échelle et la direction d'entrée, pas avec la version", async () => {
     const { createDemoBuilding } = await import("../src/domain/demoBuilding");
     const b = createDemoBuilding(new Date("2026-12-04T10:00:00Z"));
     const ready = trackingReadiness(b);
@@ -328,8 +328,14 @@ describe("relecture de la pile (repère, étages, versions)", () => {
       levels: b.levels.map((l) => ({ ...l, scale: { ...l.scale, metersPerPixel: 0.03 } })),
     };
     expect(trackingPlanKey(scaled, ready.entrance)).not.toBe(k);
+    // Retouche sans effet sur le repère (nouvelle version, nom de pièce) : même empreinte.
     const v2 = { ...b, metadata: { ...b.metadata, version: 2 } };
-    expect(trackingPlanKey(v2, ready.entrance)).not.toBe(k);
+    expect(trackingPlanKey(v2, ready.entrance)).toBe(k);
+    // Démo rouverte : mêmes identifiants, même repère.
+    const again = createDemoBuilding(new Date("2026-12-05T10:00:00Z"));
+    const r2 = trackingReadiness(again);
+    if (!r2.ok) throw new Error(r2.reason);
+    expect(trackingPlanKey(again, r2.entrance)).toBe(k);
   });
 
   it("numéro de version strictement croissant après une restauration", () => {

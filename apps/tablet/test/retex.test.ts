@@ -220,3 +220,30 @@ describe("journal IndexedDB", () => {
     });
   });
 });
+
+describe("RETEX sur un plan au repère incomplet ou ambigu", () => {
+  const msgs = messagesOf("couloir-porte-detresse");
+  const meta = { id: "s", sourceKind: "simulator" as const, label: "t", startedAt: T0, acks: [] };
+
+  it("niveaux de même étage ou brouillon : alertes toujours recalculées", () => {
+    const b = createDemoBuilding(new Date(T0));
+    const lv = b.levels[0]!;
+    const odd = {
+      ...b,
+      metadata: { ...b.metadata, status: "draft" as const },
+      levels: [lv, { ...lv, id: "annexe", label: "Annexe", elements: [] }],
+    };
+    const r = buildRetex(odd, meta, msgs);
+    expect(r.warning).toBeNull();
+    expect(r.alerts).toHaveLength(1);
+    expect(r.alerts[0]!.room).toBe("Open space");
+  });
+
+  it("sans entrée : avertissement explicite, messages bruts conservés", () => {
+    const b = createDemoBuilding(new Date(T0));
+    const r = buildRetex({ ...b, referenceEntrance: undefined }, meta, msgs);
+    expect(r.warning).toMatch(/entrée/);
+    expect(r.alerts).toHaveLength(0);
+    expect(r.messages).toHaveLength(msgs.length);
+  });
+});

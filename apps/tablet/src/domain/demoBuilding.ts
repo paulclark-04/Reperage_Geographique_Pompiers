@@ -103,7 +103,8 @@ export function cutDoors(seg: [Point, Point], doors: readonly DemoDoor[]): [Poin
 
 /** Bâtiment de démo validé, échelle fixée, entrée de référence + direction d'entrée. */
 export function createDemoBuilding(now: Date = new Date()): Building {
-  const level = createLevel("RDC", 0);
+  // Identifiant fixe : rouvrir la démo garde le même repère de suivi.
+  const level = { ...createLevel("RDC", 0), id: `${DEMO_BUILDING_ID}-rdc` };
   // Géométrie en mètres : l'échelle n'a pas d'image à convertir (pas de photo).
   level.scale = { metersPerPixel: 0.02, method: "manual", uncertainty: 0.01 };
   const walls: PlanElement[] = rawWalls()

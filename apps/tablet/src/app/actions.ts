@@ -315,7 +315,12 @@ export async function runOcr(levelId: string): Promise<void> {
     const res = await pipeline.runOcr(image, level0.scale.metersPerPixel);
     const now = plan().building;
     // Plan fermé ou validé entre-temps : ne pas le modifier en douce.
-    if (!now || now.id !== startedOn.id || now.metadata.status === "validated") {
+    if (
+      !now ||
+      now.id !== startedOn.id ||
+      (now.metadata.status === "validated" &&
+        now.metadata.validatedAt !== startedOn.metadata.validatedAt)
+    ) {
       ui().setWork(levelId, { ocr: "idle" });
       if (now?.id === startedOn.id)
         ui().notify(

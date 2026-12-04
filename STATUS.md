@@ -32,7 +32,7 @@ Un lot est « fait » quand trois conditions sont remplies :
 
 | Quoi                                                      | Valeur mesurée                                                                                                                                                                       | Commande / preuve                               |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| Tests unitaires                                           | schéma 29, tracking 125, moteur 38, tablette 61 (253 au total, tous verts)                                                                                                           | `pnpm test`                                     |
+| Tests unitaires                                           | schéma 29, tracking 125, moteur 38, tablette 63 (255 au total, tous verts)                                                                                                           | `pnpm test`                                     |
 | Tests de bout en bout                                     | 9 verts (échelle par porte, entrée + export, 5 Suivi, journal RETEX, station WebSocket)                                                                                              | `pnpm build && pnpm e2e`                        |
 | Analyse d'une photo (sans décodage ni OCR)                | `R.jpg` (16 Mpx) 465 ms, `plan-evacuation-incendie-2` 139 ms (Mac de dev, 2026-12-04) ; « 2 à 2,5 s dans Chrome » = chiffre antérieur du README, non remesuré ; tablette non mesurée | `pnpm engine:run`                               |
 | Détection des portes (A2)                                 | 26 détections pour 4 vraies portes sur 5 photos (≈ 15 % ; 23 % avec les plausibles) ; étape ≤ 26 ms                                                                                  | `docs/mesures-portes.md`                        |
@@ -76,7 +76,7 @@ Un lot est « fait » quand trois conditions sont remplies :
   - un étage sans plan reste affiché sur le niveau d'entrée, avec l'étage indiqué ;
   - l'écran reste allumé pendant le Suivi (Wake Lock) ;
   - toute action qui efface l'affichage demande confirmation ;
-  - revenir au Suivi après une modification du plan (échelle, entrée, niveaux, version) efface
+  - revenir au Suivi après une modification du repère (échelle, entrée, rang des niveaux) efface
     les positions et alertes en mémoire, avec un message : elles étaient calculées dans
     l'ancien repère (les sessions restent dans le journal) ;
   - le suivi est refusé si deux niveaux ont le même rang d'étage (étage ambigu).
@@ -120,7 +120,7 @@ Un lot est « fait » quand trois conditions sont remplies :
   pour les 4 pompiers), trame de vie ajoutée à la fausse station (PR #9).
 - 2026-12-04 — Relecture de toute la pile (branche `fix/stack-review`, PR #10), défauts entre
   lots corrigés :
-  - positions et alertes en mémoire effacées quand le plan a changé (échelle, entrée, version) ;
+  - positions et alertes en mémoire effacées quand le repère du plan a changé (échelle, entrée) ;
   - numéros de version strictement croissants, une version n'est plus écrasée ;
   - bandeau d'alerte et anneau sur l'étage de l'alerte, pas sur l'étage actuel ;
   - fil d'Ariane d'un étage sans plan estompé ;

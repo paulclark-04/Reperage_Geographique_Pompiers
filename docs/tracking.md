@@ -254,7 +254,9 @@ Le panneau Suivi liste les sessions du plan :
     (mètres du plan, pièce, étage), batterie ;
   - `alerts[]` : pompier, type, heure, position, pièce, étage, délai d'acquittement (`null`
     si jamais acquittée) ;
-  - `acknowledgements[]` et `messages[]` (messages bruts, `PositionMessage`).
+  - `acknowledgements[]` et `messages[]` (messages bruts, `PositionMessage`) ;
+  - `warning` : non nul si le plan n'a pas de repère complet (entrée, direction, échelle) ;
+    alertes et pièces ne sont alors pas recalculées, seuls les messages bruts font foi.
 
 Le bilan est calculé par `buildRetex` (`apps/tablet/src/domain/retex.ts`) avec la même logique
 que l'affichage. Messages et acquittements sont rejoués dans l'ordre : un acquittement couvre

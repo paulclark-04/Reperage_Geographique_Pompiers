@@ -361,11 +361,13 @@ export const STATUS_LABELS_FR: Record<DeviceStatus, string> = {
   immobile: "IMMOBILE",
 };
 
-/** Le plan permet-il le suivi ? (PRD §4 : plan validé, échelle fixée, entrée + direction). */
-export function trackingReadiness(
+/**
+ * Repère de suivi d'un plan (entrée + direction, échelle du niveau d'entrée), sans exiger la
+ * validation : sert aussi au RETEX, recalculé sur une version enregistrée ou un brouillon.
+ */
+export function trackingFrame(
   b: Building,
 ): { ok: true; entrance: TrackingEntrance } | { ok: false; reason: string } {
-  if (b.metadata.status !== "validated") return { ok: false, reason: "Validez d'abord le plan." };
   const e = b.referenceEntrance;
   if (!e) return { ok: false, reason: "Désignez l'entrée des secours (mode Modifier)." };
   if (e.heading === undefined)
@@ -374,24 +376,34 @@ export function trackingReadiness(
   if (!level) return { ok: false, reason: "Le niveau de l'entrée n'existe plus." };
   if (level.scale.method === "provisional")
     return { ok: false, reason: "Fixez l'échelle du niveau d'entrée (porte ou 2 points)." };
-  // L'étage reçu de la balise désigne un niveau par son ordre : deux niveaux de même ordre
+  return { ok: true, entrance: { levelId: e.levelId, position: e.position, heading: e.heading } };
+}
+
+/** Le plan permet-il le suivi ? (PRD §4 : plan validé, échelle fixée, entrée + direction). */
+export function trackingReadiness(
+  b: Building,
+): { ok: true; entrance: TrackingEntrance } | { ok: false; reason: string } {
+  if (b.metadata.status !== "validated") return { ok: false, reason: "Validez d'abord le plan." };
+  const frame = trackingFrame(b);
+  if (!frame.ok) return frame;
+  // L'étage reçu de la balise désigne un niveau par son rang : deux niveaux de même rang
   // rendraient l'étage ambigu (mauvaise pièce dans le bandeau d'alerte).
   const orders = b.levels.map((l) => l.order);
   const dup = b.levels.find((l, i) => orders.indexOf(l.order) !== i);
   if (dup)
     return {
       ok: false,
-      reason: `Deux niveaux ont le même rang d'étage (« ${dup.label} ») : corrigez l'ordre des niveaux.`,
+      reason: `Deux niveaux sont au même étage (dont « ${dup.label} ») : renommez-les (RDC, R+1, R-1…) pour fixer leur étage.`,
     };
-  return { ok: true, entrance: { levelId: e.levelId, position: e.position, heading: e.heading } };
+  return frame;
 }
 
 /**
- * Empreinte du repère de suivi d'un plan : version, entrée (position, direction, niveau),
- * échelle et rang de chaque niveau. Si elle change, les positions déjà calculées (mètres du
- * plan) ne sont plus valables.
+ * Empreinte du repère de suivi d'un plan : entrée (position, direction, niveau), échelle et
+ * rang de chaque niveau. Si elle change, les positions déjà calculées (mètres du plan) ne sont
+ * plus valables. Une retouche sans effet sur le repère (nom de pièce) ne la change pas.
  */
 export function trackingPlanKey(b: Building, entrance: TrackingEntrance): string {
   const levels = b.levels.map((l) => [l.id, l.order, l.scale.metersPerPixel]);
-  return JSON.stringify([b.id, b.metadata.version, entrance, levels]);
+  return JSON.stringify([b.id, entrance, levels]);
 }
