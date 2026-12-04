@@ -16,7 +16,8 @@ import {
   selectLevel,
   validatePlan,
 } from "../app/actions";
-import { enterTrackMode, exitTrackMode, stopTracking } from "../app/tracking";
+import { confirmStop, enterTrackMode, exitTrackMode, stopTracking } from "../app/tracking";
+import { unlockAudio } from "../services/alarm";
 import { AlertBanner } from "../components/AlertBanner";
 import { ConsultPanel } from "../components/ConsultPanel";
 import { CornerEditor } from "../components/CornerEditor";
@@ -45,11 +46,21 @@ export function BuildingScreen() {
   // Quitter l'écran arrête la réception des positions et l'alarme.
   useEffect(() => stopTracking, []);
 
+  // iPadOS suspend l'audio après une veille : chaque toucher en mode Suivi le relance.
+  useEffect(() => {
+    if (ui.mode !== "track") return;
+    const wake = () => unlockAudio();
+    window.addEventListener("pointerdown", wake);
+    return () => window.removeEventListener("pointerdown", wake);
+  }, [ui.mode]);
+
   // Raccourcis clavier (démo sur ordinateur).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === "INPUT") return;
       const st = useUiStore.getState();
+      // En suivi, le plan est figé : pas d'annulation qui changerait le repère sous les pastilles.
+      if (st.mode === "track") return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) usePlanStore.getState().redo();
@@ -95,7 +106,11 @@ export function BuildingScreen() {
   return (
     <div className="screen">
       <header className="topbar">
-        <button className="btn" onClick={closeBuilding} aria-label="Retour à la liste des plans">
+        <button
+          className="btn"
+          onClick={() => confirmStop("Quitter le plan ?", "Quitter", closeBuilding)}
+          aria-label="Retour à la liste des plans"
+        >
           <span className="icon">‹</span>
         </button>
         <div
@@ -160,7 +175,11 @@ export function BuildingScreen() {
               style={{ position: "absolute", right: 0, top: 64, zIndex: 40, minWidth: 280 }}
               onClick={() => setShowMenu(false)}
             >
-              <button className="btn" onClick={() => ui.set({ dialog: { kind: "versions" } })}>
+              <button
+                className="btn"
+                onClick={() => ui.set({ dialog: { kind: "versions" } })}
+                disabled={ui.mode === "track"}
+              >
                 Historique des versions
               </button>
               <button className="btn" onClick={exportJson}>

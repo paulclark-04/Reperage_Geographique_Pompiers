@@ -4,7 +4,7 @@
  */
 import type { Building } from "@reperage/plan-schema";
 import { acknowledge, follow } from "../app/tracking";
-import { activeAlerts, formatAge, roomAt } from "../domain/tracking";
+import { activeAlerts, floorLabel, formatAge, roomAt } from "../domain/tracking";
 import { useTrackingStore } from "../store/trackingStore";
 
 const KIND_FR = { distress: "DÉTRESSE", immobile: "HOMME À TERRE (immobile)" } as const;
@@ -25,7 +25,9 @@ export function AlertBanner({
       {alerts.map((d) => {
         const a = d.alert!;
         const level = building.levels.find((l) => l.id === a.levelId);
-        const room = level ? roomAt(level, a.position) : null;
+        const entranceLevel = building.referenceEntrance?.levelId;
+        const room = level && !d.floorOffPlan ? roomAt(level, a.position) : null;
+        const approx = room && level?.id !== entranceLevel;
         return (
           <div
             key={d.deviceId}
@@ -42,8 +44,13 @@ export function AlertBanner({
                 {KIND_FR[a.kind]} — Pompier {d.deviceId}
               </strong>
               <span style={{ display: "block" }}>
-                {room ? (room.exact ? room.text : `près de ${room.text}`) : "Pièce inconnue"}
-                {level ? ` · ${level.label}` : ""} · depuis {formatAge(Math.max(0, now - a.since))}
+                {room
+                  ? room.exact && !approx
+                    ? room.text
+                    : `près de ${room.text}`
+                  : "Pièce inconnue"}
+                {` · ${floorLabel(building, a.levelId, a.floor, d.floorOffPlan)}`} · depuis{" "}
+                {formatAge(Math.max(0, now - a.since))}
                 {a.cleared ? " · statut revenu à normal" : ""}
               </span>
             </span>

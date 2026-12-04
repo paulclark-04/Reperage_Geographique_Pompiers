@@ -85,6 +85,31 @@ export function levelForFloor(b: Building, entranceLevelId: string, floor: numbe
 
 export type RoomInfo = { text: string; exact: boolean } | null;
 
+/**
+ * Pièce affichée pour un pompier. Les niveaux viennent de photos distinctes, non recalées
+ * entre elles : hors du niveau d'entrée, la pièce n'est qu'approximative (« près de »), et
+ * sur un étage sans plan elle est inconnue.
+ */
+export function deviceRoom(b: Building, d: DeviceTrack, entranceLevelId: string): RoomInfo {
+  if (d.floorOffPlan) return null;
+  const level = b.levels.find((l) => l.id === d.levelId);
+  if (!level) return null;
+  const room = roomAt(level, d.pose.m);
+  return room && level.id !== entranceLevelId ? { ...room, exact: false } : room;
+}
+
+/** Étage lisible : libellé du niveau, ou « étage +1 (sans plan) ». */
+export function floorLabel(
+  b: Building,
+  levelId: string | null,
+  floor: number,
+  offPlan: boolean,
+): string {
+  const rel = `${floor >= 0 ? "+" : ""}${floor}`;
+  if (offPlan) return `étage ${rel} (sans plan)`;
+  return b.levels.find((l) => l.id === levelId)?.label ?? `étage ${rel}`;
+}
+
 /** Distance maximale (m) pour nommer une pièce par l'étiquette la plus proche. */
 const NEAREST_LABEL_MAX = 8;
 
@@ -116,6 +141,8 @@ export type DeviceAlert = {
   /** Dernière position connue (mètres du plan) et son niveau. */
   position: Point;
   levelId: string | null;
+  /** Écart d'étages depuis l'entrée au moment de l'alerte (affiché dans le bandeau). */
+  floor: number;
   acknowledged: boolean;
   /** Le statut est redevenu normal (l'alerte reste affichée jusqu'à l'acquittement). */
   cleared: boolean;
@@ -130,6 +157,11 @@ export type DeviceTrack = {
   last: PositionMessage;
   pose: PlanPose;
   levelId: string | null;
+  /**
+   * L'étage du pompier n'a pas de plan : la pastille est dessinée sur le niveau d'entrée
+   * (même repère métrique) avec l'étage indiqué, plutôt que de disparaître.
+   */
+  floorOffPlan: boolean;
   trail: TrailPoint[];
   received: number;
   /** Paquets perdus (trous dans les numéros de séquence). */
@@ -172,7 +204,9 @@ export function reduceMessage(
   const level = levelForFloor(ctx.building, ctx.entrance.levelId, msg.floor);
   const levelScale = ctx.building.levels.find((l) => l.id === ctx.entrance.levelId)?.scale;
   const pose = toPlanPoint(msg, ctx.entrance, levelScale);
-  const levelId = level?.id ?? null;
+  // Étage sans plan : repli sur le niveau d'entrée (le pompier ne doit jamais disparaître).
+  const levelId = level?.id ?? ctx.entrance.levelId;
+  const floorOffPlan = !level;
 
   const trail = prev?.trail ?? [];
   const tail = trail[trail.length - 1];
@@ -197,6 +231,7 @@ export function reduceMessage(
         last: msg,
         pose,
         levelId,
+        floorOffPlan,
         trail: nextTrail,
         received: (prev?.received ?? 0) + 1,
         lost,
@@ -208,11 +243,16 @@ export function reduceMessage(
   };
 }
 
+/** Gravité des alertes : une détresse ne redescend jamais en simple immobilité. */
+const SEVERITY: Record<AlertKind, number> = { immobile: 1, distress: 2 };
+
 /**
  * Règles d'alerte (B5) : un statut détresse ou immobilité ouvre une alerte qui suit la
  * dernière position connue. Elle reste affichée jusqu'à l'acquittement par le chef
- * d'agrès, même si le statut redevient normal (« cleared »). Une alerte acquittée ne se
- * redéclenche pas tant que le statut ne change pas ; un nouvel épisode en ouvre une autre.
+ * d'agrès, même si le statut redevient normal (« cleared »). Dans un même épisode, l'alerte
+ * garde son heure de début et sa gravité la plus haute (détresse puis immobile = détresse) ;
+ * une aggravation après acquittement (immobile → détresse) rouvre une alerte. Un nouvel
+ * épisode (après retour à normal) en ouvre une autre.
  */
 function nextAlert(
   alert: DeviceAlert | null,
@@ -221,14 +261,24 @@ function nextAlert(
   levelId: string | null,
 ): DeviceAlert | null {
   if (isAlert(msg.status)) {
-    const sameEpisode = alert && !alert.cleared && alert.kind === msg.status;
-    if (sameEpisode) return { ...alert, position, levelId };
-    // Passage immobilité → détresse (ou nouvel épisode) : nouvelle alerte non acquittée.
+    if (alert && !alert.cleared) {
+      const escalate = SEVERITY[msg.status] > SEVERITY[alert.kind];
+      if (!(escalate && alert.acknowledged)) {
+        return {
+          ...alert,
+          kind: escalate ? msg.status : alert.kind,
+          position,
+          levelId,
+          floor: msg.floor,
+        };
+      }
+    }
     return {
       kind: msg.status,
       since: msg.receivedAt,
       position,
       levelId,
+      floor: msg.floor,
       acknowledged: false,
       cleared: false,
     };
@@ -236,6 +286,11 @@ function nextAlert(
   if (!alert) return null;
   if (alert.acknowledged) return null;
   return alert.cleared ? alert : { ...alert, cleared: true };
+}
+
+/** Le pompier est-il en alerte (acquittée ou non) ? La pastille reste alors rouge. */
+export function inAlert(d: DeviceTrack): boolean {
+  return Boolean(d.alert && !d.alert.cleared) || isAlert(d.last.status);
 }
 
 /** Acquitte l'alerte d'un pompier (le bandeau disparaît ; la pastille reste marquée). */
@@ -281,8 +336,11 @@ export function formatAge(ms: number): string {
   return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Couleurs des pastilles (le rouge est réservé aux alertes, le gris à la liaison perdue). */
-export const DEVICE_COLORS = ["#2563eb", "#9333ea", "#0d9488", "#db2777", "#65a30d", "#0369a1"];
+/**
+ * Couleurs des pastilles : rien de proche du rouge (alertes), de l'orange (pré-alarme,
+ * entrée) ni du gris (liaison perdue).
+ */
+export const DEVICE_COLORS = ["#2563eb", "#9333ea", "#0d9488", "#111827", "#65a30d", "#0369a1"];
 
 export const deviceColor = (index: number) => DEVICE_COLORS[index % DEVICE_COLORS.length]!;
 

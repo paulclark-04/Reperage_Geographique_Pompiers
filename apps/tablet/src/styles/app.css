@@ -508,6 +508,16 @@ label.check {
 .device-row.lost {
   border-style: dashed;
 }
+.device-row.alerted {
+  border-color: #dc2626;
+}
+.link-warning {
+  background: #c2410c;
+  color: #fff;
+  font-weight: 700;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
 .device-dot {
   width: 40px;
   height: 40px;

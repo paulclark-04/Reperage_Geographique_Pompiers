@@ -8,7 +8,11 @@ import { DEMO_LAYOUT, getScenario, simulate, type PositionMessage } from "@reper
 import { createDemoBuilding, cutDoors } from "../src/domain/demoBuilding";
 import {
   EMPTY_TRACKING,
+  acknowledgeAlert,
   activeAlerts,
+  deviceRoom,
+  floorLabel,
+  inAlert,
   linkState,
   measuredRateHz,
   reduceMessage,
@@ -115,5 +119,60 @@ describe("scénarios sur le plan de démo (critères de fin du lot B)", () => {
     const now = after.t0 + 31_000;
     expect(linkState(after.state.devices["2"]!, now).lost).toBe(true);
     expect(linkState(after.state.devices["1"]!, now).lost).toBe(false);
+  });
+});
+
+describe("corrections de relecture (L6)", () => {
+  const b = createDemoBuilding(new Date("2026-12-04T10:00:00Z"));
+  const ready = trackingReadiness(b);
+  if (!ready.ok) throw new Error(ready.reason);
+  const ctx: TrackingContext = { building: b, entrance: ready.entrance };
+  const base: PositionMessage = {
+    deviceId: "7",
+    seq: 1,
+    x: 0,
+    y: 3,
+    heading: 0,
+    floor: 0,
+    status: "normal",
+    battery: 80,
+    receivedAt: 1000,
+  };
+  const feed = (msgs: Partial<PositionMessage>[]) =>
+    msgs.reduce<TrackingState>(
+      (st, patch, i) =>
+        reduceMessage(st, { ...base, seq: i + 1, receivedAt: 1000 + i * 500, ...patch }, ctx),
+      EMPTY_TRACKING,
+    );
+
+  it("étage sans plan : la pastille reste sur le niveau d'entrée, étage indiqué, alerte positionnée", () => {
+    const st = feed([{ floor: 1 }, { floor: 1, status: "distress" }]);
+    const d = st.devices["7"]!;
+    expect(d.levelId).toBe(ready.entrance.levelId);
+    expect(d.floorOffPlan).toBe(true);
+    expect(d.alert).toMatchObject({ kind: "distress", floor: 1, levelId: ready.entrance.levelId });
+    expect(deviceRoom(b, d, ready.entrance.levelId)).toBeNull();
+    expect(floorLabel(b, d.levelId, 1, true)).toBe("étage +1 (sans plan)");
+    expect(floorLabel(b, d.levelId, 0, false)).toBe("RDC");
+  });
+
+  it("une détresse suivie d'une immobilité reste une détresse, avec son heure de début", () => {
+    const st = feed([{ status: "distress" }, { status: "immobile" }, { status: "immobile" }]);
+    expect(st.devices["7"]!.alert).toMatchObject({ kind: "distress", since: 1000 });
+  });
+
+  it("immobilité acquittée puis détresse : nouvelle alerte ; la pastille reste en alerte", () => {
+    let st = feed([{ status: "immobile" }]);
+    st = acknowledgeAlert(st, "7");
+    expect(activeAlerts(st)).toHaveLength(0);
+    expect(inAlert(st.devices["7"]!)).toBe(true);
+    st = reduceMessage(st, { ...base, seq: 5, receivedAt: 4000, status: "distress" }, ctx);
+    expect(st.devices["7"]!.alert).toMatchObject({
+      kind: "distress",
+      acknowledged: false,
+      since: 4000,
+    });
+    st = reduceMessage(st, { ...base, seq: 6, receivedAt: 4500, status: "normal" }, ctx);
+    expect(activeAlerts(st)).toHaveLength(1); // reste affichée jusqu'à l'acquittement
   });
 });

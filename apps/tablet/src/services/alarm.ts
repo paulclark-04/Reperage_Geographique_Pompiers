@@ -42,6 +42,8 @@ export function setAlarm(active: boolean): void {
   }
   if (timer) return;
   const play = () => {
+    // iPadOS suspend le contexte après une veille ou un changement d'app : on le relance.
+    if (ctx && ctx.state !== "running") void ctx.resume().catch(() => undefined);
     if (!ctx || ctx.state !== "running") return;
     const t = ctx.currentTime;
     beep(t, 1050, 0.18);

@@ -25,6 +25,7 @@ import {
 import { createDemoBuilding } from "../domain/demoBuilding";
 import { centerOn } from "../domain/view";
 import { setAlarm, unlockAudio } from "../services/alarm";
+import { keepScreenOn } from "../services/wakeLock";
 import * as store from "../services/db";
 import { usePlanStore } from "../store/planStore";
 import { useTrackingStore } from "../store/trackingStore";
@@ -64,6 +65,16 @@ export function enterTrackMode(): void {
   const ready = trackingReadiness(b);
   if (!ready.ok) return ui().notify(`Suivi impossible : ${ready.reason}`);
   ctx = { building: b, entrance: ready.entrance };
+  // Autre plan que celui de l'affichage en mémoire : on repart de zéro (pas d'alerte fantôme).
+  if (trk().buildingId !== b.id) {
+    trk().set({
+      buildingId: b.id,
+      state: EMPTY_TRACKING,
+      followId: null,
+      drawnPaths: [],
+      sourceStatus: null,
+    });
+  }
   ui().set({
     mode: "track",
     levelId: ready.entrance.levelId,
@@ -75,6 +86,7 @@ export function enterTrackMode(): void {
   });
   trk().set({ now: Date.now() });
   startClock();
+  keepScreenOn(true);
 }
 
 /** Arrête la réception, l'horloge et l'alarme (sortie du mode ou de l'écran). */
@@ -82,13 +94,32 @@ export function stopTracking(): void {
   stopSource();
   stopClock();
   setAlarm(false);
+  keepScreenOn(false);
   trk().set({ drawing: false });
+}
+
+/** Demande confirmation avant d'arrêter une réception en cours (ENF-4), sinon agit. */
+export function confirmStop(title: string, confirmLabel: string, action: () => void): void {
+  if (!trk().running) return action();
+  ui().set({
+    dialog: {
+      kind: "confirm",
+      title,
+      message:
+        "La réception des positions et des alertes de détresse s'arrête : plus aucune alerte ne s'affichera.",
+      confirmLabel,
+      danger: true,
+      onConfirm: action,
+    },
+  });
 }
 
 /** Quitte le mode Suivi (arrête la source) et revient en consultation. */
 export function exitTrackMode(): void {
-  stopTracking();
-  ui().set({ mode: "consult" });
+  confirmStop("Quitter le suivi ?", "Quitter le suivi", () => {
+    stopTracking();
+    ui().set({ mode: "consult" });
+  });
 }
 
 export function onPositionMessage(msg: PositionMessage): void {
@@ -107,7 +138,30 @@ function startSource(s: PositionSource): void {
   trk().set({ state: EMPTY_TRACKING, running: true, sourceStatus: null, followId: null });
   s.start(onPositionMessage, (status) => {
     trk().set({ sourceStatus: status });
-    if (status.state === "closed" && source === s) trk().set({ running: false });
+    // La station se reconnecte d'elle-même : seule la fin d'une simulation ou d'un rejeu
+    // termine la réception. Sinon « running » suit la demande de l'utilisateur.
+    if (status.state === "closed" && source === s && s.kind !== "websocket")
+      trk().set({ running: false });
+  });
+}
+
+/**
+ * Une nouvelle session efface l'affichage (positions, fils d'Ariane, alertes) : confirmation
+ * si quelque chose est affiché, a fortiori une alerte non acquittée.
+ */
+function confirmNewSession(start: () => void): void {
+  const st = trk().state;
+  if (st.order.length === 0) return start();
+  const alerts = activeAlerts(st).length;
+  ui().set({
+    dialog: {
+      kind: "confirm",
+      title: "Démarrer une nouvelle session ?",
+      message: `Les positions et fils d'Ariane de ${st.order.length} pompier(s) seront effacés de l'écran${alerts ? `, ainsi que ${alerts} alerte(s) NON ACQUITTÉE(S)` : ""}.`,
+      confirmLabel: "Effacer et démarrer",
+      danger: alerts > 0,
+      onConfirm: start,
+    },
   });
 }
 
@@ -152,7 +206,9 @@ export function startSimulator(): void {
   const scenario: ScenarioInput | Scenario | undefined = drawn ?? getScenario(t.scenarioId);
   if (!scenario) return ui().notify("Scénario introuvable.");
   trk().set({ drawing: false, sourceKind: "simulator" });
-  startSource(new SimulatedSource(scenario, { rateHz: t.rateHz, speed: t.speed }));
+  confirmNewSession(() =>
+    startSource(new SimulatedSource(scenario, { rateHz: t.rateHz, speed: t.speed })),
+  );
 }
 
 /** Se connecte à la station de réception (WebSocket sur son Wi-Fi local). */
@@ -165,7 +221,7 @@ export function startStation(url: string): void {
     /* stockage indisponible */
   }
   trk().set({ stationUrl: u, sourceKind: "station" });
-  startSource(new WebSocketSource(u));
+  confirmNewSession(() => startSource(new WebSocketSource(u)));
 }
 
 export function stopSource(): void {
@@ -188,9 +244,11 @@ export function follow(deviceId: string | null, stage?: { width: number; height:
   if (!deviceId) return;
   const d = trk().state.devices[deviceId];
   if (!d) return;
-  if (d.levelId && d.levelId !== ui().levelId) ui().set({ levelId: d.levelId });
+  // En alerte, on centre sur la position de l'alerte (dernière position connue).
+  const target = d.alert && !d.alert.cleared ? d.alert : { position: d.pose.m, levelId: d.levelId };
+  if (target.levelId && target.levelId !== ui().levelId) ui().set({ levelId: target.levelId });
   if (stage && stage.width > 0) {
-    ui().set({ view: centerOn(ui().view, d.pose.m, stage.width, stage.height) });
+    ui().set({ view: centerOn(ui().view, target.position, stage.width, stage.height) });
   }
 }
 

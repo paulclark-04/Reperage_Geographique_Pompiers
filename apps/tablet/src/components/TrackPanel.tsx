@@ -6,6 +6,7 @@ import type { Building } from "@reperage/plan-schema";
 import { SCENARIOS } from "@reperage/tracking";
 import {
   clearDrawnPaths,
+  confirmStop,
   follow,
   nextDrawnPath,
   startDrawing,
@@ -17,9 +18,11 @@ import {
   STATUS_LABELS_FR,
   deviceColor,
   formatAge,
+  deviceRoom,
+  floorLabel,
+  inAlert,
   linkState,
   measuredRateHz,
-  roomAt,
   type DeviceTrack,
 } from "../domain/tracking";
 import { useTrackingStore } from "../store/trackingStore";
@@ -137,7 +140,10 @@ export function TrackPanel({
         )}
 
         {t.running ? (
-          <button className="btn danger" onClick={stopSource}>
+          <button
+            className="btn danger"
+            onClick={() => confirmStop("Arrêter la réception ?", "Arrêter", stopSource)}
+          >
             ■ Arrêter
           </button>
         ) : (
@@ -149,6 +155,12 @@ export function TrackPanel({
           >
             ▶ Démarrer {t.sourceKind === "simulator" ? "la simulation" : "la réception"}
           </button>
+        )}
+        {t.running && t.sourceKind === "station" && status && status.state !== "open" && (
+          <div className="link-warning" role="status" data-testid="station-link-warning">
+            ⚠ Station non reliée — reconnexion automatique en cours. Les dernières positions
+            restent affichées.
+          </div>
         )}
         {status && (
           <div className="muted" role="status" data-testid="source-status">
@@ -171,6 +183,7 @@ export function TrackPanel({
             key={d.deviceId}
             d={d}
             building={building}
+            entranceLevelId={building.referenceEntrance?.levelId ?? ""}
             now={t.now}
             selected={d.deviceId === t.followId}
             onSelect={() => follow(d.deviceId === t.followId ? null : d.deviceId, stageSize)}
@@ -195,28 +208,32 @@ function DeviceRow({
   now,
   selected,
   onSelect,
+  entranceLevelId,
 }: {
   d: DeviceTrack;
   building: Building;
+  entranceLevelId: string;
   now: number;
   selected: boolean;
   onSelect: () => void;
 }) {
   const link = linkState(d, now);
-  const level = building.levels.find((l) => l.id === d.levelId);
-  const room = level ? roomAt(level, d.pose.m) : null;
+  const room = deviceRoom(building, d, entranceLevelId);
+  const alerted = inAlert(d);
   const rate = measuredRateHz(d);
   const status = d.last.status;
   return (
     <button
-      className={`btn device-row ${selected ? "active" : ""} ${link.lost ? "lost" : ""}`}
+      className={`btn device-row ${selected ? "active" : ""} ${link.lost ? "lost" : ""} ${alerted ? "alerted" : ""}`}
       onClick={onSelect}
       data-testid={`device-row-${d.deviceId}`}
       aria-pressed={selected}
     >
       <span
         className="device-dot"
-        style={{ background: link.lost ? "#6b7280" : deviceColor(d.index) }}
+        style={{
+          background: alerted ? "#dc2626" : link.lost ? "#6b7280" : deviceColor(d.index),
+        }}
         aria-hidden
       >
         {d.deviceId}
@@ -226,7 +243,7 @@ function DeviceRow({
           {room ? (room.exact ? room.text : `près de ${room.text}`) : "Pièce inconnue"}
         </strong>
         <span className="muted" style={{ display: "block", fontSize: 14 }}>
-          {level ? level.label : `Étage ${d.last.floor >= 0 ? "+" : ""}${d.last.floor} (absent)`} ·{" "}
+          {floorLabel(building, d.levelId, d.last.floor, d.floorOffPlan)} ·{" "}
           {link.lost ? (
             <b className="lost-text">liaison perdue</b>
           ) : (

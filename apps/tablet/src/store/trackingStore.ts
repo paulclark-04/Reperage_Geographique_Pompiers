@@ -16,6 +16,9 @@ const savedUrl = (): string => {
 
 type TrackingUi = {
   state: TrackingState;
+  /** Plan pour lequel `state` a été construit (remis à zéro si on suit un autre plan). */
+  buildingId: string | null;
+  /** Réception demandée par l'utilisateur (reste vraie pendant les reconnexions). */
   running: boolean;
   sourceKind: SourceKind;
   sourceStatus: SourceStatus | null;
@@ -35,6 +38,7 @@ type TrackingUi = {
 
 export const useTrackingStore = create<TrackingUi>((set) => ({
   state: EMPTY_TRACKING,
+  buildingId: null,
   running: false,
   sourceKind: "simulator",
   sourceStatus: null,

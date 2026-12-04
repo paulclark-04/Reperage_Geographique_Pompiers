@@ -33,9 +33,11 @@ test("quatre pompiers : 4 pastilles qui bougent à 2 Hz", async ({ page }) => {
   await startScenario(page, /Quatre pompiers/, 2, 1);
   // Les pompiers 3 et 4 démarrent à 4 s et 5,5 s.
   await expect(page.locator('[data-testid^="device-row-"]')).toHaveCount(4, { timeout: 12_000 });
-  const before = await badgePos(page, "1");
-  await page.waitForTimeout(1_000);
-  expect(await badgePos(page, "1")).not.toBe(before);
+  const ids = ["1", "2", "3", "4"];
+  const before = await Promise.all(ids.map((id) => badgePos(page, id)));
+  await page.waitForTimeout(1_500);
+  const after = await Promise.all(ids.map((id) => badgePos(page, id)));
+  ids.forEach((id, i) => expect(after[i], `pompier ${id}`).not.toBe(before[i]));
   await page.waitForTimeout(3_000);
   // Fréquence mesurée par la tablette, affichée dans la liste (≈ 2 Hz, 5 % de pertes simulées).
   await expect(page.getByTestId("device-row-1")).toContainText(/[12],\d Hz/);
@@ -102,4 +104,20 @@ test("parcours tracé au doigt : le simulateur le rejoue", async ({ page }) => {
   await expect(page.getByTestId("device-row-1")).toBeVisible({ timeout: 5_000 });
   await page.waitForTimeout(3_000);
   await capture(page, "suivi-parcours-trace");
+});
+
+test("station injoignable : avertissement, la réception reste active", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: "Station", exact: true }).click();
+  // Port fermé : la connexion échoue, la source se reconnecte d'elle-même.
+  await page.locator("#station-url").fill("ws://127.0.0.1:9");
+  await page.getByRole("button", { name: /Démarrer la réception/ }).click();
+  await expect(page.getByTestId("station-link-warning")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: /Arrêter/ })).toBeVisible();
+  await capture(page, "suivi-station-injoignable");
+  // Arrêter demande confirmation (ENF-4).
+  await page.getByRole("button", { name: /Arrêter/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Arrêter la réception ?");
+  await page.getByRole("dialog").getByRole("button", { name: "Arrêter" }).click();
+  await expect(page.getByRole("button", { name: /Démarrer la réception/ })).toBeVisible();
 });
