@@ -14,18 +14,18 @@ sans API d'IA payante.
 
 ## Ce qui marche aujourd'hui
 
-| Étape                     | État                                                                                                                                  |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Entrée                    | Photo (caméra), import JPG/PNG/WebP, PDF (choix de la page). HEIC seulement si le navigateur le décode (Safari).                       |
-| Redressement              | Détection automatique des 4 coins + ajustement manuel ; homographie enregistrée.                                                      |
-| Prétraitements            | Balance des blancs, reflets (inpainting), CLAHE, débruitage, netteté — activables, aperçu avant/après.                                |
-| Détection (heuristiques)  | Murs (morphologie), issues de secours et cheminements (vert), matériel incendie (rouge), « Vous êtes ici » (bleu), avec confiance.    |
-| Texte                     | OCR Tesseract (fra + eng) en arrière-plan, fusion des noms sur 2 lignes, rattachement aux pièces, **recherche** de pièce.             |
-| Échelle                   | Étalonnage manuel (2 points + distance), méthode et incertitude enregistrées.                                                         |
-| Orientation               | Entrée de référence → entrée des secours en bas ; rotation libre (2 doigts, Maj + molette, boutons).                                  |
-| Modes                     | **Modifier** (outils, annuler/rétablir, file « à vérifier »), **Valider** (version horodatée), **Consultation** (calques, sorties). |
-| Stockage                  | IndexedDB (plans, photos, versions), sauvegarde automatique ; exports JSON, SVG, GeoJSON, annotation.                                 |
-| Évaluation                | CLI moteur sur `plans/` + rapport Markdown Python (`ml/eval`).                                                                        |
+| Étape                    | État                                                                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Entrée                   | Photo (caméra), import JPG/PNG/WebP, PDF (choix de la page). HEIC seulement si le navigateur le décode (Safari).                    |
+| Redressement             | Détection automatique des 4 coins + ajustement manuel ; homographie enregistrée.                                                    |
+| Prétraitements           | Balance des blancs, reflets (inpainting), CLAHE, débruitage, netteté — activables, aperçu avant/après.                              |
+| Détection (heuristiques) | Murs (morphologie), issues de secours et cheminements (vert), matériel incendie (rouge), « Vous êtes ici » (bleu), avec confiance.  |
+| Texte                    | OCR Tesseract (fra + eng) en arrière-plan, fusion des noms sur 2 lignes, rattachement aux pièces, **recherche** de pièce.           |
+| Échelle                  | Étalonnage manuel (2 points + distance), méthode et incertitude enregistrées.                                                       |
+| Orientation              | Entrée de référence → entrée des secours en bas ; rotation libre (2 doigts, Maj + molette, boutons).                                |
+| Modes                    | **Modifier** (outils, annuler/rétablir, file « à vérifier »), **Valider** (version horodatée), **Consultation** (calques, sorties). |
+| Stockage                 | IndexedDB (plans, photos, versions), sauvegarde automatique ; exports JSON, SVG, GeoJSON, annotation.                               |
+| Évaluation               | CLI moteur sur `plans/` + rapport Markdown Python (`ml/eval`).                                                                      |
 
 Mesures sur un PC portable (Chrome) : **photo → premier plan affiché en 2 à 2,5 s**
 (objectif < 10 s), OCR ensuite en arrière-plan (≈ 6 s). La photo de 16 Mpx `plans/R.jpg`
