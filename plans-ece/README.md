@@ -5,8 +5,7 @@ terrain de démonstration (PRD lot A4, cahier des charges §8.2 « jeu de test �
 dossier est séparé de `plans/`, qui ne doit jamais être modifié (voir ADR 0008).
 
 > **État (10 décembre 2026) :** 21 photos d'un même plan (Eiffel 3, niveau 1), sans EXIF,
-> présentes localement mais **pas encore versionnées** : à ajouter au dépôt public une fois
-> l'accord de l'école confirmé (point 4 du protocole).
+> versionnées avec l'accord de l'école (point 4 du protocole).
 
 ## Protocole de prise de vue (5 à 10 photos)
 
