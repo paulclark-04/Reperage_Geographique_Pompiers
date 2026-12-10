@@ -8,10 +8,12 @@
  *    longueur L : supprime texte, mobilier fin et pictogrammes.
  * 4. Chaque composante restante devient un segment (axe central + épaisseur).
  * 5. Les traits obliques longs sont récupérés par HoughLinesP (confiance plus faible).
+ * 6. Nettoyage : texte barré, hachures, mobilier écartés (`wall-clean.ts`).
  */
 import { createAutoElement, type PlanElement, type Point } from "@reperage/plan-schema";
 import { matFromRaster, withMats, type CV, type Mat } from "../cv/opencv";
 import type { RasterImage } from "../types";
+import { cleanWalls, type BinaryMask } from "./wall-clean";
 
 export type WallDetectionOptions = {
   /** Longueur minimale d'un mur en px (défaut : 2 % du plus grand côté). */
@@ -20,6 +22,8 @@ export type WallDetectionOptions = {
   maxThickness?: number;
   /** Seuil de saturation au-delà duquel un pixel est considéré coloré. */
   colorSaturation?: number;
+  /** Nettoyage des faux murs (texte, hachures, mobilier) : actif par défaut. */
+  clean?: boolean;
 };
 
 type Segment = { a: Point; b: Point; thickness: number; confidence: number };
@@ -29,10 +33,27 @@ export function detectWalls(
   img: RasterImage,
   opts: WallDetectionOptions = {},
 ): PlanElement[] {
+  const { kept } = detectWallCandidates(cv, img, opts);
+  return kept.map((s) =>
+    createAutoElement({ kind: "wall", points: [s.a, s.b], thickness: s.thickness }, s.confidence),
+  );
+}
+
+/**
+ * Murs candidats (fusionnés), puis nettoyés (`wall-clean.ts`) : renvoie les murs gardés et
+ * les rejets avec leur raison (diagnostic, `scripts/walls-diag.ts`).
+ */
+export function detectWallCandidates(
+  cv: CV,
+  img: RasterImage,
+  opts: WallDetectionOptions = {},
+): ReturnType<typeof cleanWalls> {
   const { side, L, maxThick, satThr } = wallParams(img, opts);
 
+  let mask: BinaryMask = { width: 0, height: 0, data: new Uint8Array() };
   const segments = withMats((t) => {
     const bin = binarizeWalls(cv, t, img, { minLength: L, colorSaturation: satThr });
+    mask = { width: bin.cols, height: bin.rows, data: new Uint8Array(bin.data as Uint8Array) };
 
     const out: Segment[] = [];
     for (const dir of ["h", "v"] as const) {
@@ -52,9 +73,10 @@ export function detectWalls(
     return out;
   });
 
-  return mergeCollinear(segments, Math.max(3, L / 4)).map((s) =>
-    createAutoElement({ kind: "wall", points: [s.a, s.b], thickness: s.thickness }, s.confidence),
-  );
+  const merged = mergeCollinear(segments, Math.max(3, L / 4));
+  return opts.clean === false
+    ? { kept: merged, rejected: [] }
+    : cleanWalls(merged, mask, { minLength: L });
 }
 
 /**

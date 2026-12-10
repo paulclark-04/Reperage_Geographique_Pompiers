@@ -23,6 +23,16 @@ export {
 } from "./steps/doors";
 export type { DoorGap, DoorGapOptions, WallSegment } from "./steps/doors";
 export { whiteBalance } from "./steps/preprocess";
+export {
+  groupSymbols,
+  symbolBox,
+  symbolPatch,
+  patchSimilarity,
+  dihedral,
+  SAME_SYMBOL,
+  SAME_GROUP,
+} from "./steps/symbols";
+export type { Box } from "./steps/symbols";
 export { cleanOcrText, ocrLinesToLabels, findLevelLabel, mergeStackedLines } from "./ocr/labels";
 export { MockPlanSource, PlanSourceRegistry } from "./sources/plan-source";
 export type {

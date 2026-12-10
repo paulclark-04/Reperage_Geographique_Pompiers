@@ -127,6 +127,8 @@ export const EquipmentTypeSchema = z.enum([
   "electricShutoff",
   "waterShutoff",
   "riskRoom", // local à risques
+  "fireDoor", // porte coupe-feu (légendes des plans français)
+  "firefighterAccess", // baie / façade accessible aux pompiers
   "assemblyPoint", // E007
   "firstAid", // E003
   "defibrillator", // E010

@@ -808,6 +808,8 @@
                         "electricShutoff",
                         "waterShutoff",
                         "riskRoom",
+                        "fireDoor",
+                        "firefighterAccess",
                         "assemblyPoint",
                         "firstAid",
                         "defibrillator",
