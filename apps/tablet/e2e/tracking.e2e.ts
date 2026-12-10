@@ -59,6 +59,22 @@ test("scénario calculé sur le plan : les binômes partent de l'entrée et avan
   await capture(page, "suivi-parcours-calcules");
 });
 
+test("recalage sur les murs : actif par défaut, trace brute affichable pour comparer", async ({
+  page,
+}) => {
+  await openDemo(page);
+  await expect(page.getByTestId("map-matching")).toBeChecked();
+  await startScenario(page, /Fouille de pièces/, 2, 4);
+  await expect(page.getByTestId("device-row-1")).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByTestId("raw-trail-1")).toHaveCount(0);
+  await page.getByTestId("show-raw-trail").check();
+  await page.waitForTimeout(2_000);
+  await expect(page.getByTestId("raw-trail-1")).toHaveCount(1);
+  // Recalage coupé : plus de trace brute séparée (la trace affichée est la brute).
+  await page.getByTestId("map-matching").uncheck();
+  await expect(page.getByTestId("raw-trail-1")).toHaveCount(0);
+});
+
 test("couloir + porte + détresse : bonne pièce, bandeau en < 1 s, acquittement", async ({
   page,
 }) => {

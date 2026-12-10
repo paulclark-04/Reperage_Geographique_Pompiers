@@ -104,7 +104,8 @@ export function buildRetex(
   const entranceLevelId = ready.ok ? ready.entrance.levelId : "";
 
   if (ready.ok) {
-    const ctx = { building, entrance: ready.entrance };
+    // Recalage actif, comme à l'écran par défaut : mêmes positions et mêmes pièces qu'en direct.
+    const ctx = { building, entrance: ready.entrance, mapMatching: true };
     // Messages et acquittements rejoués dans l'ordre chronologique, comme en direct : un
     // acquittement ne couvre que les alertes ouvertes à ce moment-là.
     const acks = [...session.acks].sort((a, b) => a.at - b.at);

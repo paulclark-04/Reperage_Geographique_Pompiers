@@ -39,6 +39,10 @@ type TrackingUi = {
   /** Parcours tracés au doigt pour le simulateur (mètres du plan), un par pompier. */
   drawnPaths: Point[][];
   drawing: boolean;
+  /** Recaler les positions sur les murs du plan (docs/adr/0016). */
+  mapMatching: boolean;
+  /** Afficher aussi la trace brute des boîtiers (comparaison avec la trace recalée). */
+  showRawTrail: boolean;
   set(p: Partial<TrackingUi>): void;
 };
 
@@ -59,5 +63,7 @@ export const useTrackingStore = create<TrackingUi>((set) => ({
   stationUrl: savedUrl(),
   drawnPaths: [],
   drawing: false,
+  mapMatching: true,
+  showRawTrail: false,
   set: (p) => set(p),
 }));

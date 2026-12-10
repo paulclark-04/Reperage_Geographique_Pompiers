@@ -151,7 +151,7 @@ export function exitTrackMode(): void {
 export function onPositionMessage(msg: PositionMessage): void {
   if (!ctx) return;
   if (recording) journal.record(msg);
-  const next = reduceMessage(trk().state, msg, ctx);
+  const next = reduceMessage(trk().state, msg, { ...ctx, mapMatching: trk().mapMatching });
   trk().set({ state: next });
   // Alerte : affichage et son immédiats, sans attendre l'horloge.
   if (next.devices[msg.deviceId]?.alert && !next.devices[msg.deviceId]!.alert!.acknowledged)

@@ -22,10 +22,22 @@ export function TrackingLayer({
   sym: number;
   rotDeg: number;
 }) {
-  const { state, now, followId } = useTrackingStore();
+  const { state, now, followId, mapMatching, showRawTrail } = useTrackingStore();
   const devices = state.order.map((id) => state.devices[id]!);
   return (
     <g data-testid="tracking-layer" pointerEvents="none">
+      {mapMatching &&
+        showRawTrail &&
+        devices.map((d) => (
+          <Trail
+            key={`r-${d.deviceId}`}
+            d={d}
+            raw
+            levelId={levelId}
+            entranceLevelId={entranceLevelId}
+            sym={sym}
+          />
+        ))}
       {devices.map((d) => (
         <Trail
           key={`t-${d.deviceId}`}
@@ -74,11 +86,14 @@ export function TrackingLayer({
 
 const Trail = memo(function Trail({
   d,
+  raw = false,
   levelId,
   entranceLevelId,
   sym,
 }: {
   d: DeviceTrack;
+  /** Trace brute du boîtier (sans recalage), en gris, pour comparer. */
+  raw?: boolean;
   levelId: string;
   entranceLevelId: string;
   sym: number;
@@ -94,14 +109,14 @@ const Trail = memo(function Trail({
     if (run.length) runs.push({ points: run, offPlan: levelId === entranceLevelId && floor !== 0 });
     run = [];
   };
-  for (const t of d.trail) {
+  for (const t of raw ? d.rawTrail : d.trail) {
     if (t.levelId !== levelId || t.floor !== floor) close();
     floor = t.floor;
     if (t.levelId === levelId) run.push(t.p);
   }
   close();
   return (
-    <g>
+    <g data-testid={raw ? `raw-trail-${d.deviceId}` : undefined}>
       {runs
         .filter((r) => r.points.length > 1)
         .map((r, i) => (
@@ -109,10 +124,10 @@ const Trail = memo(function Trail({
             key={i}
             points={pts(r.points)}
             fill="none"
-            stroke={deviceColor(d.index)}
-            strokeOpacity={r.offPlan ? 0.25 : 0.75}
+            stroke={raw ? "#64748b" : deviceColor(d.index)}
+            strokeOpacity={r.offPlan ? 0.25 : raw ? 0.6 : 0.75}
             data-off-plan={r.offPlan || undefined}
-            strokeWidth={sym * 0.22}
+            strokeWidth={sym * (raw ? 0.14 : 0.22)}
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeDasharray={`${sym * 0.05} ${sym * 0.35}`}

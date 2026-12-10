@@ -197,6 +197,30 @@ export function TrackPanel({
       </section>
 
       <section>
+        <h3>Recalage sur les murs</h3>
+        <label className="check">
+          <input
+            type="checkbox"
+            data-testid="map-matching"
+            checked={t.mapMatching}
+            onChange={(e) => t.set({ mapMatching: e.target.checked })}
+          />
+          Corriger la dérive des boîtiers avec les murs du plan
+        </label>
+        {t.mapMatching && (
+          <label className="check">
+            <input
+              type="checkbox"
+              data-testid="show-raw-trail"
+              checked={t.showRawTrail}
+              onChange={(e) => t.set({ showRawTrail: e.target.checked })}
+            />
+            Montrer aussi la trace brute (gris), pour comparer
+          </label>
+        )}
+      </section>
+
+      <section>
         <h3>Pompiers ({devices.length})</h3>
         {devices.length === 0 && (
           <p className="muted">

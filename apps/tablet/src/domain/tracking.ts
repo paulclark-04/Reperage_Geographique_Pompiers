@@ -19,6 +19,7 @@ import {
   type Point,
   type Scale,
 } from "@reperage/plan-schema";
+import { matchStep, type MatchState } from "./mapMatch";
 
 /** Délai sans message au-delà duquel la liaison est déclarée perdue (PRD B5, à confirmer). */
 export const LINK_LOST_MS = 5_000;
@@ -158,7 +159,10 @@ export type DeviceTrack = {
   /** Ordre d'apparition (couleur et rang dans la liste). */
   index: number;
   last: PositionMessage;
+  /** Position affichée : recalée sur les murs si le recalage est actif, sinon brute. */
   pose: PlanPose;
+  /** Position brute calculée par le boîtier (comptage de pas), sans recalage. */
+  raw: PlanPose;
   levelId: string | null;
   /**
    * L'étage du pompier n'a pas de plan : la pastille est dessinée sur le niveau d'entrée
@@ -166,6 +170,10 @@ export type DeviceTrack = {
    */
   floorOffPlan: boolean;
   trail: TrailPoint[];
+  /** Fil d'Ariane brut, pour comparer avec la trace recalée. */
+  rawTrail: TrailPoint[];
+  /** Filtre de recalage (null : recalage inactif, étage sans plan ou plan sans murs). */
+  match: MatchState | null;
   received: number;
   /** Paquets perdus (trous dans les numéros de séquence). */
   lost: number;
@@ -183,6 +191,8 @@ export const EMPTY_TRACKING: TrackingState = { devices: {}, order: [] };
 export type TrackingContext = {
   building: Building;
   entrance: TrackingEntrance;
+  /** Recaler les positions sur les murs du plan (docs/adr/0016). Défaut : non. */
+  mapMatching?: boolean;
 };
 
 const isAlert = (s: DeviceStatus): s is AlertKind => s === "distress" || s === "immobile";
@@ -206,21 +216,38 @@ export function reduceMessage(
   const restarted = prev ? msg.seq <= prev.last.seq : false;
   const level = levelForFloor(ctx.building, ctx.entrance.levelId, msg.floor);
   const levelScale = ctx.building.levels.find((l) => l.id === ctx.entrance.levelId)?.scale;
-  const pose = toPlanPoint(msg, ctx.entrance, levelScale);
+  const raw = toPlanPoint(msg, ctx.entrance, levelScale);
   // Étage sans plan : repli sur le niveau d'entrée (le pompier ne doit jamais disparaître).
   const levelId = level?.id ?? ctx.entrance.levelId;
   const floorOffPlan = !level;
 
-  const trail = prev?.trail ?? [];
-  const tail = trail[trail.length - 1];
-  const moved =
-    !tail ||
-    tail.levelId !== levelId ||
-    tail.floor !== msg.floor ||
-    distance(tail.p, pose.m) >= TRAIL_MIN_STEP;
-  const nextTrail = moved
-    ? [...trail, { p: pose.m, levelId, floor: msg.floor, t: msg.receivedAt }].slice(-TRAIL_LENGTH)
-    : trail;
+  // Recalage sur les murs, seulement sur un étage qui a son plan.
+  const match =
+    ctx.mapMatching && level && !floorOffPlan
+      ? matchStep(
+          restarted ? null : (prev?.match ?? null),
+          raw.m,
+          msg.receivedAt,
+          level,
+          msg.deviceId,
+        )
+      : null;
+  const pose: PlanPose = match
+    ? {
+        m: match.estimate,
+        px: levelScale
+          ? [
+              match.estimate[0] / levelScale.metersPerPixel,
+              match.estimate[1] / levelScale.metersPerPixel,
+            ]
+          : null,
+        heading: normalizeAngle(raw.heading + match.headingBias),
+      }
+    : raw;
+
+  const point = (p: Point): TrailPoint => ({ p, levelId, floor: msg.floor, t: msg.receivedAt });
+  const nextTrail = extendTrail(prev?.trail ?? [], point(pose.m));
+  const nextRawTrail = extendTrail(prev?.rawTrail ?? [], point(raw.m));
 
   const lost =
     prev && !restarted ? prev.lost + Math.max(0, msg.seq - prev.last.seq - 1) : (prev?.lost ?? 0);
@@ -237,9 +264,12 @@ export function reduceMessage(
         index: prev?.index ?? state.order.length,
         last: msg,
         pose,
+        raw,
         levelId,
         floorOffPlan,
         trail: nextTrail,
+        rawTrail: nextRawTrail,
+        match,
         received: (prev?.received ?? 0) + 1,
         lost,
         ignored: prev?.ignored ?? 0,
@@ -248,6 +278,17 @@ export function reduceMessage(
       },
     },
   };
+}
+
+/** Ajoute un point au fil d'Ariane s'il a bougé d'au moins 10 cm (ou changé d'étage). */
+function extendTrail(trail: TrailPoint[], next: TrailPoint): TrailPoint[] {
+  const tail = trail[trail.length - 1];
+  const moved =
+    !tail ||
+    tail.levelId !== next.levelId ||
+    tail.floor !== next.floor ||
+    distance(tail.p, next.p) >= TRAIL_MIN_STEP;
+  return moved ? [...trail, next].slice(-TRAIL_LENGTH) : trail;
 }
 
 /** Gravité des alertes : une détresse ne redescend jamais en simple immobilité. */
