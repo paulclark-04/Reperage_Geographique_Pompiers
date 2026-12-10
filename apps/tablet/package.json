@@ -15,6 +15,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
     "@reperage/plan-engine": "workspace:*",
     "@reperage/plan-schema": "workspace:*",
     "@reperage/tracking": "workspace:*",

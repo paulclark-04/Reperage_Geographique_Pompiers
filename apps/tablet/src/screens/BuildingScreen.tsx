@@ -1,4 +1,7 @@
-/** Écran d'un bâtiment : niveaux, import, coins, édition ou consultation. */
+/**
+ * Écran d'un bâtiment. En numérisation, un parcours fixe en cinq étapes (indicateur en
+ * haut, un panneau par étape) ; une fois validé, consultation ; puis suivi du binôme.
+ */
 import { useEffect, useMemo, useState } from "react";
 import { levelsTopDown, syncReferenceEntrance } from "@reperage/plan-schema";
 import {
@@ -14,7 +17,6 @@ import {
   renameBuilding,
   renameLevel,
   selectLevel,
-  validatePlan,
 } from "../app/actions";
 import {
   confirmStop,
@@ -28,7 +30,10 @@ import { AlertBanner } from "../components/AlertBanner";
 import { ConsultPanel } from "../components/ConsultPanel";
 import { CornerEditor } from "../components/CornerEditor";
 import { TimingsPanel } from "../components/Dialogs";
-import { EditPanel } from "../components/EditPanel";
+import { FinishPanel } from "../components/FinishPanel";
+import { LandmarksPanel } from "../components/LandmarksPanel";
+import { ReviewPanel } from "../components/ReviewPanel";
+import { Stepper } from "../components/Stepper";
 import { useElementSize } from "../components/hooks";
 import { ImportPanel } from "../components/ImportPanel";
 import { TrackPanel } from "../components/TrackPanel";
@@ -36,6 +41,8 @@ import { PlanCanvas } from "../components/PlanCanvas";
 import { ViewControls } from "../components/ViewControls";
 import { usePlanStore } from "../store/planStore";
 import { useUiStore } from "../store/uiStore";
+import { Icon } from "../components/Icon";
+import { wizardStep } from "../domain/wizard";
 
 export function BuildingScreen() {
   const building = usePlanStore((s) => s.building)!;
@@ -45,7 +52,6 @@ export function BuildingScreen() {
   const [showMenu, setShowMenu] = useState(false);
   const level = building.levels.find((l) => l.id === ui.levelId) ?? building.levels[0];
   const work = level ? ui.work[level.id] : undefined;
-  const ocrRunning = Object.values(ui.work).some((w) => w?.ocr === "running");
   // Position recalée sur la porte désignée si elle a été déplacée pendant l'édition.
   const synced = useMemo(() => syncReferenceEntrance(building).referenceEntrance, [building]);
   const entrance = synced && synced.levelId === level?.id ? synced : undefined;
@@ -86,10 +92,14 @@ export function BuildingScreen() {
   const prompt = (title: string, label: string, initial: string, onSubmit: (v: string) => void) =>
     ui.set({ dialog: { kind: "prompt", title, label, initial, onSubmit } });
 
-  const stage = !level ? null : work?.stage === "corners" ? (
+  const hasPlan = Boolean(level?.source) || (level?.elements.length ?? 0) > 0;
+  const step = level ? wizardStep(hasPlan, work?.stage, ui.editStep) : "photo";
+  const editing = ui.mode === "edit";
+
+  const stage = !level ? null : editing && step === "frame" && work ? (
     <CornerEditor levelId={level.id} work={work} hasPlan={Boolean(level.source)} />
-  ) : !level.source && level.elements.length === 0 ? (
-    <ImportPanel levelLabel={level.label} />
+  ) : editing && step === "photo" ? (
+    <ImportPanel levelId={level.id} levelLabel={level.label} hasPlan={hasPlan} />
   ) : (
     <div className="body">
       <div ref={stageRef} style={{ flex: 1, position: "relative", display: "flex", minWidth: 0 }}>
@@ -99,18 +109,24 @@ export function BuildingScreen() {
           height={stageSize.height}
           hasPhoto={Boolean(level.source)}
         />
-        {work?.ocr === "running" && (
-          <div className="hint" style={{ top: "auto", bottom: 12 }} role="status">
+        {work?.ocr === "running" && step !== "review" && step !== "done" && (
+          <div className="hint" role="status">
             <div className="spinner" /> Lecture du texte en cours…
           </div>
         )}
       </div>
-      {ui.mode === "edit" ? (
-        <EditPanel level={level} stageSize={stageSize} />
-      ) : ui.mode === "track" ? (
-        <TrackPanel building={building} stageSize={stageSize} />
+      {!editing ? (
+        ui.mode === "track" ? (
+          <TrackPanel building={building} stageSize={stageSize} />
+        ) : (
+          <ConsultPanel building={building} stageSize={stageSize} />
+        )
+      ) : step === "landmarks" ? (
+        <LandmarksPanel building={building} level={level} />
+      ) : step === "done" ? (
+        <FinishPanel building={building} level={level} />
       ) : (
-        <ConsultPanel building={building} stageSize={stageSize} />
+        <ReviewPanel level={level} stageSize={stageSize} />
       )}
     </div>
   );
@@ -119,11 +135,11 @@ export function BuildingScreen() {
     <div className="screen">
       <header className="topbar">
         <button
-          className="btn"
+          className="btn back"
           onClick={() => confirmStop("Quitter le plan ?", "Quitter", closeBuilding)}
           aria-label="Retour à la liste des plans"
         >
-          <span className="icon">‹</span>
+          <Icon name="back" size={28} />
         </button>
         <div
           className="title"
@@ -138,57 +154,97 @@ export function BuildingScreen() {
           }
         >
           {building.name}
-          <div className="muted" style={{ fontSize: 14, fontWeight: 400 }}>
-            {building.metadata.version > 0
-              ? `Version ${building.metadata.version}`
-              : "Jamais validé"}{" "}
-            · {building.metadata.status === "validated" ? "validé" : "brouillon"}
-          </div>
+          <span className="muted">
+            {editing
+              ? `Numérisation · niveau ${level?.label ?? ""}`
+              : building.metadata.status === "validated"
+                ? `Version ${building.metadata.version} · validé`
+                : "Brouillon"}
+          </span>
         </div>
-        <span className={`mode-badge ${ui.mode}`}>
-          {ui.mode === "edit" ? "Modifier" : ui.mode === "track" ? "Suivi" : "Consultation"}
-        </span>
+        {editing && <Stepper current={step} hasPlan={hasPlan} />}
+        {ui.mode === "track" && <span className="mode-badge track">Suivi</span>}
         {ui.mode === "consult" && (
-          <button className="btn primary" onClick={enterTrackMode}>
-            📡 Suivi
-          </button>
+          <>
+            <button className="btn" onClick={enterEditMode}>
+              <Icon name="edit" /> Modifier
+            </button>
+            <button className="btn primary" onClick={enterTrackMode}>
+              <Icon name="radio" /> Lancer le suivi
+            </button>
+          </>
         )}
-        {ui.mode === "track" ? (
+        {ui.mode === "track" && (
           <button className="btn" onClick={exitTrackMode}>
-            ✕ Quitter le suivi
-          </button>
-        ) : ui.mode === "edit" ? (
-          <button
-            className="btn primary"
-            onClick={() => void validatePlan()}
-            // La lecture du texte modifierait le plan après sa validation.
-            disabled={!level?.source || ocrRunning}
-            title={ocrRunning ? "Lecture du texte en cours…" : undefined}
-          >
-            ✔ Valider
-          </button>
-        ) : (
-          <button className="btn" onClick={enterEditMode}>
-            ✎ Modifier
+            <Icon name="close" /> Quitter le suivi
           </button>
         )}
-        <button
-          className="btn"
-          onClick={() => setShowTimings(true)}
-          disabled={ui.timings.length === 0}
-        >
-          ⏱ Temps
-        </button>
         <div style={{ position: "relative" }}>
           <button className="btn" onClick={() => setShowMenu(!showMenu)} aria-expanded={showMenu}>
-            ⋯ Plus
+            <Icon name="more" /> Plus
           </button>
           {showMenu && (
             <div
-              className="modal"
-              style={{ position: "absolute", right: 0, top: 64, zIndex: 40, minWidth: 280 }}
+              className="modal menu"
+              style={{ position: "absolute", right: 0, top: 64, zIndex: 40, minWidth: 320 }}
               onClick={() => setShowMenu(false)}
             >
+              {editing && (
+                <button
+                  className="btn"
+                  onClick={() =>
+                    prompt(
+                      "Ajouter un niveau",
+                      "Libellé tel qu'écrit sur le plan (RDC, R+1, Niveau -1…)",
+                      "",
+                      (v) => v.trim() && addLevel(v.trim()),
+                    )
+                  }
+                >
+                  <Icon name="plus" /> Ajouter un niveau
+                </button>
+              )}
+              {editing && level && (
+                <button
+                  className="btn"
+                  onClick={() =>
+                    prompt(
+                      "Libellé du niveau",
+                      "Tel qu'écrit sur le plan",
+                      level.label,
+                      (v) => v.trim() && renameLevel(level.id, v.trim()),
+                    )
+                  }
+                >
+                  Renommer le niveau « {level.label} »
+                </button>
+              )}
+              {editing && level && building.levels.length > 1 && (
+                <button
+                  className="btn"
+                  onClick={() =>
+                    ui.set({
+                      dialog: {
+                        kind: "confirm",
+                        title: `Supprimer le niveau « ${level.label} » ?`,
+                        message: "Tous ses éléments seront supprimés (annulable avec « Annuler »).",
+                        confirmLabel: "Supprimer",
+                        danger: true,
+                        onConfirm: () => deleteLevel(level.id),
+                      },
+                    })
+                  }
+                >
+                  Supprimer le niveau « {level.label} »
+                </button>
+              )}
+              <button
+                className="btn"
+                onClick={() => setShowTimings(true)}
+                disabled={ui.timings.length === 0}
+              >
+                <Icon name="gauge" /> Temps de traitement
+              </button>
               <button
                 className="btn"
                 onClick={() => ui.set({ dialog: { kind: "versions" } })}
@@ -227,85 +283,28 @@ export function BuildingScreen() {
                   ui.set({ theme: next });
                 }}
               >
-                Thème {ui.theme === "dark" ? "clair (plein soleil)" : "sombre (nuit)"}
+                <Icon name={ui.theme === "dark" ? "sun" : "moon"} /> Thème{" "}
+                {ui.theme === "dark" ? "clair (plein soleil)" : "sombre (nuit)"}
               </button>
             </div>
           )}
         </div>
       </header>
 
-      <nav className="levels" aria-label="Niveaux">
-        {levelsTopDown(building).map((l) => (
-          <button
-            key={l.id}
-            className={`btn ${l.id === level?.id ? "active" : ""}`}
-            onClick={() => selectLevel(l.id)}
-            onDoubleClick={() =>
-              ui.mode === "edit" &&
-              prompt(
-                "Libellé du niveau",
-                "Tel qu'écrit sur le plan (RDC, R+1…)",
-                l.label,
-                (v) => v.trim() && renameLevel(l.id, v.trim()),
-              )
-            }
-            aria-current={l.id === level?.id}
-          >
-            {l.label}
-          </button>
-        ))}
-        {ui.mode === "edit" && (
-          <>
+      {building.levels.length > 1 && (
+        <nav className="levels" aria-label="Niveaux">
+          {levelsTopDown(building).map((l) => (
             <button
-              className="btn"
-              onClick={() =>
-                prompt(
-                  "Nouveau niveau",
-                  "Libellé tel qu'écrit sur le plan (RDC, R+1, Niveau -1…)",
-                  "",
-                  (v) => v.trim() && addLevel(v.trim()),
-                )
-              }
+              key={l.id}
+              className={`btn ${l.id === level?.id ? "active" : ""}`}
+              onClick={() => selectLevel(l.id)}
+              aria-current={l.id === level?.id}
             >
-              ＋ Niveau
+              {l.label}
             </button>
-            {level && (
-              <button
-                className="btn small"
-                onClick={() =>
-                  prompt(
-                    "Libellé du niveau",
-                    "Tel qu'écrit sur le plan",
-                    level.label,
-                    (v) => v.trim() && renameLevel(level.id, v.trim()),
-                  )
-                }
-              >
-                Renommer
-              </button>
-            )}
-            {level && building.levels.length > 1 && (
-              <button
-                className="btn small danger"
-                onClick={() =>
-                  ui.set({
-                    dialog: {
-                      kind: "confirm",
-                      title: `Supprimer le niveau « ${level.label} » ?`,
-                      message: "Tous ses éléments seront supprimés (annulable avec « Annuler »).",
-                      confirmLabel: "Supprimer",
-                      danger: true,
-                      onConfirm: () => deleteLevel(level.id),
-                    },
-                  })
-                }
-              >
-                Supprimer
-              </button>
-            )}
-          </>
-        )}
-      </nav>
+          ))}
+        </nav>
+      )}
 
       {ui.mode === "track" && <AlertBanner building={building} stageSize={stageSize} />}
       {stage}

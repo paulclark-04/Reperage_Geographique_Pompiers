@@ -9,14 +9,18 @@ import { capture, newPlanFromImage, tapPlan } from "./helpers";
 test("entrée + direction orientables, export JSON complet après validation", async ({ page }) => {
   await newPlanFromImage(page, "Bureaux Saint-Loubès", "plan-evacuation-incendie-2.jpg");
 
-  // Échelle par porte (2 touchers) et une porte ajoutée à la main.
+  // Étape Vérification : une porte oubliée, ajoutée à la main.
+  await page.getByRole("button", { name: /Ajouter un élément oublié/ }).click();
+  await page.getByRole("button", { name: "Porte", exact: true }).click();
+  await tapPlan(page, 0.3, 0.62);
+  await tapPlan(page, 0.33, 0.62);
+
+  // Étape Repères : échelle par porte (2 touchers).
+  await page.getByRole("button", { name: /Continuer : repères/ }).click();
   await page.getByRole("button", { name: /Échelle par porte/ }).click();
   await tapPlan(page, 0.45, 0.5);
   await tapPlan(page, 0.48, 0.5);
   await page.getByRole("dialog").getByRole("button", { name: "Valider" }).click();
-  await page.getByRole("button", { name: "Porte", exact: true }).click();
-  await tapPlan(page, 0.3, 0.62);
-  await tapPlan(page, 0.33, 0.62);
 
   // Entrée des secours : flèche proposée vers l'intérieur, puis ajustée de 15°.
   await page.getByRole("button", { name: /Désigner l'entrée des secours/ }).click();
@@ -30,10 +34,8 @@ test("entrée + direction orientables, export JSON complet après validation", a
 
   // Validation (possible une fois le texte lu) puis export JSON (format natif = contrat d'échange).
   await expect(page.getByText("Lecture du texte en cours…")).toHaveCount(0, { timeout: 60_000 });
-  await page
-    .getByRole("button", { name: /Valider/ })
-    .first()
-    .click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByRole("button", { name: /Valider le plan/ }).click();
   await expect(page.getByText(/Version 1 validée/)).toBeVisible();
   await page.getByRole("button", { name: /Plus/ }).click();
   const download = page.waitForEvent("download");

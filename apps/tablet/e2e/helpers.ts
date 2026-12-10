@@ -14,7 +14,10 @@ export async function capture(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(dir, `${name}.png`) });
 }
 
-/** Crée un plan vide puis importe une image de plans/ ; attend le premier plan affiché. */
+/**
+ * Crée un plan vide, importe une image de plans/, valide le cadrage proposé (étape 2) et
+ * attend le premier plan affiché (étape 3, Vérification).
+ */
 export async function newPlanFromImage(page: Page, name: string, file: string): Promise<void> {
   await page.goto("/");
   await page.getByRole("button", { name: /Nouveau plan/ }).click();
@@ -23,6 +26,7 @@ export async function newPlanFromImage(page: Page, name: string, file: string): 
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /Importer un fichier/ }).click();
   await (await chooser).setFiles(plan(file));
+  await page.getByRole("button", { name: /Oui, analyser le plan/ }).click({ timeout: 60_000 });
   await expect(page.getByText(/Premier plan affiché en/)).toBeVisible({ timeout: 60_000 });
 }
 

@@ -52,7 +52,8 @@ export function PlanCanvas({
   const size = useSize(ref);
   const ui = useUiStore();
   const entranceLevelId = usePlanStore((s) => s.building?.referenceEntrance?.levelId);
-  const { view, mode, tool, draft, selectedId, layers, confidenceFilter, highlightId } = ui;
+  const { view, mode, tool, draft, selectedId, layers, confidenceFilter, highlightId, groupIds } =
+    ui;
   const bgUrl = useStoredImageUrl(level.source?.rectifiedImageId);
   const ext = levelExtent(level);
 
@@ -193,7 +194,7 @@ export function PlanCanvas({
                       el={el}
                       sym={sym}
                       viewRotationDeg={rotDeg}
-                      selected={el.id === selectedId}
+                      selected={el.id === selectedId || groupIds.includes(el.id)}
                       highlighted={el.id === highlightId}
                       emphasizeExits={emphasizeExits}
                     />

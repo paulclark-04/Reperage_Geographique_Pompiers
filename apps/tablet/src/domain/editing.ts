@@ -94,7 +94,7 @@ export const TOOL_HINTS_FR: Record<ToolId, string> = {
   label: "Touchez l'emplacement du texte.",
   youAreHere: "Touchez l'emplacement « Vous êtes ici ».",
   calibrate: "Touchez deux points dont vous connaissez la distance réelle.",
-  doorScale: "Touchez les deux montants d'une porte (porte standard : 90 cm).",
+  doorScale: "Touchez le bord gauche puis le bord droit d'une porte (porte standard : 90 cm).",
   entrance: "Touchez la porte ou l'issue par laquelle arrivent les secours.",
   entranceHeading: "Touchez un point à l'intérieur, dans la direction où le pompier entre.",
 };

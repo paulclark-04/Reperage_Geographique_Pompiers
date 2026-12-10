@@ -25,6 +25,7 @@ import {
   type Building,
   type Level,
   type PlanElement,
+  type EquipmentType,
   type Point,
 } from "@reperage/plan-schema";
 import {
@@ -40,6 +41,7 @@ import {
   nextVersionNumber,
 } from "../domain/editing";
 import { centerOn, fitView } from "../domain/view";
+import { groupUnidentified, type WizardStep } from "../domain/wizard";
 import * as store from "../services/db";
 import { downloadBlob, slugify } from "../services/download";
 import * as pipeline from "../services/pipeline";
@@ -99,6 +101,7 @@ export function openBuilding(b: Building): void {
   ui().set({
     levelId: b.levels[0]?.id ?? null,
     mode: b.metadata.status === "validated" ? "consult" : "edit",
+    editStep: "review",
     selectedId: null,
     draft: [],
     tool: "select",
@@ -156,6 +159,7 @@ export function deleteLevel(levelId: string): void {
 export function selectLevel(levelId: string): void {
   ui().set({
     levelId,
+    editStep: "review",
     selectedId: null,
     draft: [],
     highlightId: null,
@@ -168,10 +172,11 @@ export function selectLevel(levelId: string): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Importe un fichier sur le niveau courant. `auto` = enchaîne tout le
- * pipeline avec les coins détectés (chemin le plus rapide vers un premier plan).
+ * Importe un fichier sur le niveau courant et s'arrête au cadrage : l'utilisateur voit
+ * toujours le cadre détecté avant l'analyse (étape « Cadrage », une seule touche si c'est
+ * bon). `auto` = enchaîne directement l'analyse (scripts, tests de performance).
  */
-export async function importFile(file: File, auto = true): Promise<void> {
+export async function importFile(file: File, auto = false): Promise<void> {
   const levelId = ui().levelId;
   if (!levelId) return;
   try {
@@ -240,7 +245,131 @@ export function resetCornersToImage(levelId: string): void {
 
 export function cancelCorners(levelId: string): void {
   const level = currentLevel();
-  ui().setWork(levelId, { stage: level?.source ? "ready" : "corners" });
+  ui().setWork(levelId, { stage: level?.source ? "ready" : "photo" });
+}
+
+/** Étape « Photo » sur un niveau qui a déjà un plan : reprendre une photo. */
+export function retakePhoto(levelId: string): void {
+  ui().setWork(levelId, { stage: "photo" });
+}
+
+/** Revient au plan déjà analysé sans changer de photo. */
+export function cancelRetake(levelId: string): void {
+  ui().setWork(levelId, { stage: "ready" });
+}
+
+/**
+ * Navigation dans le parcours (indicateur d'étapes). On ne revient qu'à une étape déjà
+ * atteinte ; changer d'étape repose l'outil sur « Sélection » pour un écran prévisible.
+ */
+export async function goToStep(step: WizardStep): Promise<void> {
+  const level = currentLevel();
+  if (!level) return;
+  ui().set({
+    tool: "select",
+    draft: [],
+    selectedId: null,
+    highlightId: null,
+    groupIds: [],
+    identifySkipped: null,
+  });
+  if (step === "photo") return retakePhoto(level.id);
+  if (step === "frame") return editCorners();
+  if (ui().work[level.id]?.stage !== "ready") ui().setWork(level.id, { stage: "ready" });
+  // Chaque étape commence avec le plan entier à l'écran.
+  ui().set({ editStep: step, fitRequest: ui().fitRequest + 1 });
+}
+
+/**
+ * Vue centrée sur un point et assez zoomée pour lire un pictogramme : au moins 2,5 fois
+ * la vue « plan entier » (sans dézoomer si l'utilisateur est déjà plus près).
+ */
+function focusView(level: Level, p: Point, w: number, h: number) {
+  const v = ui().view;
+  const fit = fitView(levelExtent(level), w, h, v.rotation);
+  const target = Math.max(v.scale, fit.scale * 2.5);
+  return centerOn({ ...v, scale: target }, p, w, h);
+}
+
+/** Vue qui montre tous les symboles d'un groupe (zoomée sur un symbole seul). */
+function groupView(level: Level, ids: string[], w: number, h: number) {
+  const pts = level.elements.filter((e) => ids.includes(e.id)).map(elementAnchor);
+  if (pts.length <= 1) return focusView(level, pts[0] ?? [0, 0], w, h);
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const v = fitView(
+    { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) },
+    w,
+    h,
+    ui().view.rotation,
+    90,
+  );
+  const close = focusView(level, pts[0]!, w, h);
+  return v.scale > close.scale ? close : v;
+}
+
+/** Affiche le prochain groupe à identifier, ou termine l'identification. */
+function showNextGroup(w: number, h: number): void {
+  const level = currentLevel();
+  const skipped = ui().identifySkipped;
+  if (!level || skipped === null) return;
+  const groups = groupUnidentified(level, ui().work[level.id]?.rectified);
+  const g = groups.find((ids) => ids.some((id) => !skipped.includes(id)));
+  if (!g) return stopIdentify();
+  // Pour reconnaître un pictogramme, il faut voir la photo : on la rend bien visible.
+  ui().set({
+    selectedId: g[0]!,
+    groupIds: g,
+    tool: "select",
+    view: groupView(level, g, w, h),
+    showBackground: true,
+    backgroundOpacity: Math.max(ui().backgroundOpacity, 0.85),
+  });
+}
+
+/** « Identifier les symboles » : une question par groupe de symboles identiques. */
+export function startIdentify(w: number, h: number): void {
+  ui().set({ identifySkipped: [], identifyDone: 0 });
+  showNextGroup(w, h);
+}
+
+export function stopIdentify(): void {
+  ui().set({
+    identifySkipped: null,
+    groupIds: [],
+    selectedId: null,
+    fitRequest: ui().fitRequest + 1,
+  });
+}
+
+/**
+ * Réponse à « Quel est ce symbole ? » pour tout le groupe affiché : un type d'équipement
+ * (confirmé) ou `null` pour « ce n'est pas un symbole » (supprimés). Puis groupe suivant.
+ */
+export function answerGroup(type: EquipmentType | null, w: number, h: number): void {
+  const level = currentLevel();
+  const ids = ui().groupIds;
+  if (!level || ids.length === 0) return;
+  if (type === null) plan().commit(removeElements(level.id, ids));
+  else
+    plan().commit(
+      updateLevel(level.id, (l) => ({
+        ...l,
+        elements: l.elements.map((e) =>
+          ids.includes(e.id) && e.kind === "equipment" ? confirm({ ...e, equipmentType: type }) : e,
+        ),
+      })),
+    );
+  ui().set({ groupIds: [], identifyDone: ui().identifyDone + 1 });
+  showNextGroup(w, h);
+}
+
+export function skipGroup(w: number, h: number): void {
+  ui().set({
+    identifySkipped: [...(ui().identifySkipped ?? []), ...ui().groupIds],
+    identifyDone: ui().identifyDone + 1,
+  });
+  showNextGroup(w, h);
 }
 
 /** Redresse + prétraite + analyse, affiche le plan, puis lance l'OCR. */
@@ -269,6 +398,8 @@ export async function applyCorners(
       timings: [...ui().timings, ...res.timings, { step: "Total photo → plan", ms: total }],
       fitRequest: ui().fitRequest + 1,
       tool: "select",
+      editStep: "review",
+      selectedId: null,
     });
     ui().notify(
       `Premier plan affiché en ${(total / 1000).toFixed(1)} s — lecture du texte en cours…`,
@@ -639,12 +770,12 @@ export async function validatePlan(): Promise<void> {
 }
 
 export function enterEditMode(): void {
-  ui().set({ mode: "edit", highlightId: null });
+  ui().set({ mode: "edit", editStep: "review", highlightId: null });
 }
 
 export async function restoreVersion(data: Building): Promise<void> {
   plan().commit(() => ({ ...data, metadata: { ...data.metadata } }));
-  ui().set({ dialog: null, mode: "edit", fitRequest: ui().fitRequest + 1 });
+  ui().set({ dialog: null, mode: "edit", editStep: "review", fitRequest: ui().fitRequest + 1 });
   ui().notify(`Version ${data.metadata.version} restaurée comme brouillon.`);
 }
 

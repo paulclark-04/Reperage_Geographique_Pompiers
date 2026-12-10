@@ -6,6 +6,7 @@ import type { Building } from "@reperage/plan-schema";
 import { acknowledge, follow } from "../app/tracking";
 import { activeAlerts, floorLabel, formatAge, roomAt } from "../domain/tracking";
 import { useTrackingStore } from "../store/trackingStore";
+import { Icon } from "./Icon";
 
 const KIND_FR = { distress: "DÉTRESSE", immobile: "HOMME À TERRE (immobile)" } as const;
 
@@ -38,7 +39,7 @@ export function AlertBanner({
             data-kind={a.kind}
           >
             <span className="alert-icon" aria-hidden>
-              🚨
+              <Icon name="siren" size={40} />
             </span>
             <span className="grow">
               <strong>
