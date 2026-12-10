@@ -6,6 +6,11 @@ import { useEffect, useState } from "react";
 import type { Building } from "@reperage/plan-schema";
 import { SCENARIOS } from "@reperage/tracking";
 import {
+  PLAN_SCENARIO_IDS,
+  PLAN_SCENARIO_NAMES,
+  type PlanScenarioVariant,
+} from "../domain/planScenario";
+import {
   askDeleteSession,
   clearDrawnPaths,
   exportSession,
@@ -32,6 +37,7 @@ import {
 import type { TrackingSessionRow } from "../services/db";
 import { activeSessionId, listSessions } from "../services/trackingLog";
 import { useTrackingStore } from "../store/trackingStore";
+import { Icon } from "./Icon";
 
 export function TrackPanel({
   building,
@@ -78,11 +84,20 @@ export function TrackPanel({
               disabled={t.running || drawnCount > 0}
               onChange={(e) => t.set({ scenarioId: e.target.value })}
             >
-              {SCENARIOS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
+              <optgroup label="Sur ce plan (couloirs et portes détectés)">
+                {(Object.keys(PLAN_SCENARIO_IDS) as PlanScenarioVariant[]).map((v) => (
+                  <option key={v} value={PLAN_SCENARIO_IDS[v]}>
+                    {PLAN_SCENARIO_NAMES[v]}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Scénarios de test (bâtiment fictif)">
+                {SCENARIOS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <div className="row" role="group" aria-label="Fréquence">
               {([1, 2] as const).map((hz) => (
@@ -111,7 +126,7 @@ export function TrackPanel({
               {t.drawing ? (
                 <>
                   <button className="btn small" onClick={nextDrawnPath}>
-                    ＋ Pompier suivant
+                    <Icon name="userPlus" size={20} /> Pompier suivant
                   </button>
                   <button className="btn small" onClick={() => t.set({ drawing: false })}>
                     Terminer le tracé
@@ -119,7 +134,7 @@ export function TrackPanel({
                 </>
               ) : (
                 <button className="btn small" onClick={startDrawing}>
-                  ✎ Tracer des parcours
+                  <Icon name="edit" size={20} /> Tracer des parcours
                 </button>
               )}
               {drawnCount > 0 && (
@@ -150,7 +165,7 @@ export function TrackPanel({
             className="btn danger"
             onClick={() => confirmStop("Arrêter la réception ?", "Arrêter", stopSource)}
           >
-            ■ Arrêter
+            <Icon name="stop" size={20} /> Arrêter
           </button>
         ) : (
           <button
@@ -159,13 +174,17 @@ export function TrackPanel({
               t.sourceKind === "simulator" ? startSimulator() : startStation(t.stationUrl)
             }
           >
-            ▶ Démarrer {t.sourceKind === "simulator" ? "la simulation" : "la réception"}
+            <Icon name="play" size={20} /> Démarrer{" "}
+            {t.sourceKind === "simulator" ? "la simulation" : "la réception"}
           </button>
         )}
         {t.running && t.sourceKind === "station" && status && status.state !== "open" && (
           <div className="link-warning" role="status" data-testid="station-link-warning">
-            ⚠ Station non reliée — reconnexion automatique en cours. Les dernières positions
-            restent affichées.
+            <Icon name="warn" />
+            <span>
+              Station non reliée : reconnexion automatique en cours. Les dernières positions restent
+              affichées.
+            </span>
           </div>
         )}
         {status && (
@@ -257,7 +276,11 @@ function DeviceRow({
           ) : (
             `il y a ${formatAge(link.ageMs)}`
           )}{" "}
-          · 🔋 {Math.round(d.last.battery)} %
+          ·{" "}
+          <span className="inline-ico">
+            <Icon name="battery" size={16} />
+            &nbsp;{Math.round(d.last.battery)} %
+          </span>
           {rate ? ` · ${rate.toFixed(1).replace(".", ",")} Hz` : ""}
           {d.lost > 0 ? ` · ${d.lost} perdu(s)` : ""}
         </span>
@@ -303,7 +326,7 @@ function JournalSection({ buildingId }: { buildingId: string }) {
               {s.sourceKind === "station" ? "Station" : "Simulateur"} · {duration} ·{" "}
               {s.messageCount} msg
               {s.interrupted ? " · interrompue" : ""}
-              {replaying === s.id && running ? " · ▶ rejeu" : ""}
+              {replaying === s.id && running ? " · rejeu en cours" : ""}
               <span className="muted" style={{ display: "block", fontSize: 13 }}>
                 {s.label}
               </span>
@@ -314,14 +337,14 @@ function JournalSection({ buildingId }: { buildingId: string }) {
                 onClick={() => void replaySession(s.id)}
                 disabled={running || live}
               >
-                ▶ Rejouer
+                <Icon name="play" size={18} /> Rejouer
               </button>
               <button
                 className="btn small"
                 onClick={() => void exportSession(s.id)}
                 disabled={live}
               >
-                ⬇ Exporter
+                <Icon name="download" size={18} /> Exporter
               </button>
               <button
                 className="btn small danger"
@@ -329,7 +352,7 @@ function JournalSection({ buildingId }: { buildingId: string }) {
                 disabled={live}
                 aria-label="Supprimer la session"
               >
-                🗑
+                <Icon name="trash" size={18} />
               </button>
             </div>
           </div>

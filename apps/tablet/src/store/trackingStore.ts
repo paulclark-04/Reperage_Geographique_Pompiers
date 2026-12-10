@@ -53,7 +53,7 @@ export const useTrackingStore = create<TrackingUi>((set) => ({
   sourceStatus: null,
   now: Date.now(),
   followId: null,
-  scenarioId: "quatre-pompiers",
+  scenarioId: "plan-fouille",
   rateHz: 1,
   speed: 1,
   stationUrl: savedUrl(),

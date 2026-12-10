@@ -44,6 +44,21 @@ test("quatre pompiers : 4 pastilles qui bougent à 2 Hz", async ({ page }) => {
   await capture(page, "suivi-4-pompiers");
 });
 
+test("scénario calculé sur le plan : les binômes partent de l'entrée et avancent", async ({
+  page,
+}) => {
+  await openDemo(page);
+  // Scénario par défaut : parcours calculés sur les murs et portes du plan affiché.
+  await expect(page.locator("#scenario")).toHaveValue("plan-fouille");
+  await startScenario(page, /Fouille de pièces/, 2, 4);
+  await expect(page.getByTestId("device-row-1")).toBeVisible({ timeout: 5_000 });
+  const before = await badgePos(page, "1");
+  await page.waitForTimeout(2_000);
+  expect(await badgePos(page, "1")).not.toBe(before);
+  await page.waitForTimeout(4_000);
+  await capture(page, "suivi-parcours-calcules");
+});
+
 test("couloir + porte + détresse : bonne pièce, bandeau en < 1 s, acquittement", async ({
   page,
 }) => {

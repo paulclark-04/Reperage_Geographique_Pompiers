@@ -25,6 +25,7 @@ import {
   type TrackingContext,
 } from "../domain/tracking";
 import { createDemoBuilding } from "../domain/demoBuilding";
+import { PLAN_SCENARIO_IDS, planScenario, type PlanScenarioVariant } from "../domain/planScenario";
 import { buildRetex } from "../domain/retex";
 import { downloadBlob, slugify } from "../services/download";
 import * as journal from "../services/trackingLog";
@@ -266,7 +267,19 @@ export function scenarioFromDrawnPaths(paths: Point[][]): ScenarioInput | null {
 export function startSimulator(): void {
   const t = trk();
   const drawn = scenarioFromDrawnPaths(t.drawnPaths);
-  const scenario: ScenarioInput | Scenario | undefined = drawn ?? getScenario(t.scenarioId);
+  let scenario: ScenarioInput | Scenario | undefined = drawn ?? getScenario(t.scenarioId);
+  const variant = (Object.keys(PLAN_SCENARIO_IDS) as PlanScenarioVariant[]).find(
+    (v) => PLAN_SCENARIO_IDS[v] === t.scenarioId,
+  );
+  if (!drawn && variant && ctx) {
+    const entrance = ctx.entrance;
+    const level = ctx.building.levels.find((l) => l.id === entrance.levelId);
+    if (!level) return ui().notify("Niveau d'entrée introuvable.");
+    // Nouvelle graine à chaque départ : d'autres pièces sont fouillées à chaque fois.
+    const r = planScenario(level, entrance, variant, (Date.now() % 1_000_000) + 1);
+    if (!r.ok) return ui().notify(r.reason);
+    scenario = r.scenario;
+  }
   if (!scenario) return ui().notify("Scénario introuvable.");
   trk().set({ drawing: false, sourceKind: "simulator" });
   const label = `${scenario.name} (${t.rateHz} Hz, ×${t.speed})`;
